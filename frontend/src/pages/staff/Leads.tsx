@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Download, KanbanSquare, List, MessageCircle, Plus, Search, Upload, UserCog } from 'lucide-react';
+import { Download, FileSpreadsheet, KanbanSquare, List, MessageCircle, Plus, Search, UserCog, X } from 'lucide-react';
+
+const LeadImport = lazy(() => import('@/components/LeadImport'));
 import { toast } from 'sonner';
 import { api, download, qs } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCourses, useGet, useMasters, useMut, useStaff } from '@/lib/hooks';
 import { ago, d, dt, label } from '@/lib/format';
-import { parseCsv } from '@/lib/csv';
 import { DataTable } from '@/components/DataTable';
 import { Badge, cx, Empty, Input, Modal, PageHeader, Select, Spinner, Textarea, useDebounced } from '@/components/ui';
 
@@ -40,50 +41,6 @@ export function NewLeadModal({ open, onClose }: { open: boolean; onClose: () => 
         {can('leads:assign') && <Select label="Assign to" value={f.ownerId} onChange={set('ownerId')} placeholder="Auto-assign (round-robin)" options={(staff.data?.items ?? []).map((u) => ({ value: u.id, label: u.name }))} />}
         <Textarea className="sm:col-span-2" label="Notes" value={f.notes} onChange={set('notes')} />
       </div>
-    </Modal>
-  );
-}
-
-function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [rows, setRows] = useState<Record<string, string>[]>([]);
-  const [map, setMap] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<'skip' | 'merge'>('skip');
-  const [report, setReport] = useState<any>(null);
-  const FIELDS = ['name', 'phone', 'email', 'course', 'source', 'city', 'notes'];
-  const cols = rows[0] ? Object.keys(rows[0]) : [];
-  const m = useMut(() => api('/crm/leads/import', { body: { duplicates: mode, rows: rows.map((r) => Object.fromEntries(FIELDS.map((f) => [f, map[f] ? r[map[f]] : undefined]))) } }), { invalidate: ['/crm'], onSuccess: setReport });
-  const template = () => {
-    const blob = new Blob(['name,phone,email,course,source,city,notes\nJohn Doe,9876543210,john@example.com,FSD,website,Kochi,Interested in weekend batch\n'], { type: 'text/csv' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'lead-import-template.csv'; a.click();
-  };
-  return (
-    <Modal open={open} onClose={() => { onClose(); setRows([]); setReport(null); }} title="Import leads" size="lg" footer={!report && rows.length > 0 ? <button className="btn-primary" disabled={!map.name || !map.phone || m.isPending} onClick={() => m.mutate(undefined)}>{m.isPending && <Spinner className="h-4 w-4 text-white" />} Import {rows.length} rows</button> : undefined}>
-      {report ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">{Object.entries(report.summary).map(([k, v]) => <Badge key={k} status={k === 'created' ? 'APPROVED' : k === 'error' ? 'REJECTED' : 'PENDING'}>{label(k)}: {String(v)}</Badge>)}</div>
-          <div className="max-h-72 overflow-auto rounded-lg border border-slate-200 text-sm">
-            <table className="min-w-full"><thead className="bg-slate-50"><tr><th className="th">Row</th><th className="th">Result</th><th className="th">Message</th></tr></thead>
-              <tbody>{report.report.filter((r: any) => r.status !== 'created').map((r: any) => <tr key={r.row}><td className="td">{r.row}</td><td className="td"><Badge status={r.status === 'error' ? 'REJECTED' : 'PENDING'}>{r.status}</Badge></td><td className="td whitespace-normal">{r.message}</td></tr>)}</tbody></table>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <p className="text-sm text-slate-600">Upload a CSV (export from Excel as CSV). <button className="link" onClick={template}>Download template</button></p>
-          <input type="file" accept=".csv,text/csv" className="block text-sm" onChange={async (e) => {
-            const file = e.target.files?.[0]; if (!file) return;
-            const r = parseCsv(await file.text()); setRows(r);
-            const keys = r[0] ? Object.keys(r[0]) : [];
-            setMap(Object.fromEntries(FIELDS.map((f) => [f, keys.find((k) => k.includes(f)) ?? ''])));
-          }} />
-          {rows.length > 0 && (
-            <>
-              <p className="text-sm font-medium">Map columns ({rows.length} rows found)</p>
-              <div className="grid gap-3 sm:grid-cols-2">{FIELDS.map((f) => <Select key={f} label={label(f)} required={f === 'name' || f === 'phone'} value={map[f] ?? ''} onChange={(e) => setMap({ ...map, [f]: e.target.value })} placeholder="— skip —" options={cols.map((c) => ({ value: c, label: c }))} />)}</div>
-              <Select label="When a duplicate (same phone/email) exists" value={mode} onChange={(e) => setMode(e.target.value as any)} options={[{ value: 'skip', label: 'Skip the row' }, { value: 'merge', label: 'Merge into existing lead' }]} />
-            </>
-          )}
-        </div>
-      )}
     </Modal>
   );
 }
@@ -129,7 +86,7 @@ export default function Leads() {
   const sources = useMasters('lead_source');
   const staff = useStaff('counselor');
   const page = Number(sp.get('page') || 1);
-  const filters = { q: dq, status: sp.get('status') ?? '', source: sp.get('source') ?? '', courseId: sp.get('courseId') ?? '', ownerId: sp.get('ownerId') ?? '', followUp: sp.get('followUp') ?? '' };
+  const filters = { q: dq, status: sp.get('status') ?? '', source: sp.get('source') ?? '', courseId: sp.get('courseId') ?? '', ownerId: sp.get('ownerId') ?? '', followUp: sp.get('followUp') ?? '', from: sp.get('from') ?? '' };
   const pageSize = view === 'board' ? 200 : 25;
   const path = `/crm/leads${qs({ ...filters, page: view === 'board' ? 1 : page, pageSize, sort: sort.key, dir: sort.dir })}`;
   const { data, isLoading } = useGet<any>(path);
@@ -142,7 +99,7 @@ export default function Leads() {
     <div>
       <PageHeader title="Leads" subtitle={data ? `${data.total} lead(s)` : undefined} actions={<>
         <button className="btn-secondary" onClick={() => download(`/crm/leads${qs({ ...filters, format: 'csv' })}`, 'leads.csv').catch((e) => toast.error(e.message))}><Download className="h-4 w-4" /> Export</button>
-        {can('leads:create') && <button className="btn-secondary" onClick={() => setModal('import')}><Upload className="h-4 w-4" /> Import</button>}
+        {can('leads:create') && <button className="btn-secondary" onClick={() => setModal('import')}><FileSpreadsheet className="h-4 w-4" /> Import</button>}
         {can('leads:create') && <button className="btn-primary" onClick={() => setModal('new')}><Plus className="h-4 w-4" /> New lead</button>}
       </>} />
 
@@ -165,6 +122,7 @@ export default function Leads() {
             <select className="input w-auto" value={filters.courseId} onChange={(e) => setFilter('courseId', e.target.value)} aria-label="Course"><option value="">All courses</option>{courses.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             {can('leads:read_all') && <select className="input w-auto" value={filters.ownerId} onChange={(e) => setFilter('ownerId', e.target.value)} aria-label="Owner"><option value="">All owners</option><option value="none">Unassigned</option>{staff.data?.items.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
             <label className="flex items-center gap-1.5 text-sm text-slate-600"><input type="checkbox" className="rounded text-brand-600" checked={filters.followUp === 'due'} onChange={(e) => setFilter('followUp', e.target.checked ? 'due' : '')} /> Follow-up due</label>
+            {filters.from && <button className="chip bg-brand-50 px-3 py-1 text-sm text-brand-700 ring-1 ring-inset ring-brand-200" onClick={() => setFilter('from', '')}>Added since {dt(filters.from)} <X className="h-3.5 w-3.5" /></button>}
             {sel.length > 0 && <>
               {can('leads:assign') && <button className="btn-secondary btn-sm" onClick={() => setModal('assign')}><UserCog className="h-4 w-4" /> Assign ({sel.length})</button>}
               {can('whatsapp:send') && <button className="btn-success btn-sm" onClick={() => setModal('wa')}><MessageCircle className="h-4 w-4" /> WhatsApp ({sel.length})</button>}
@@ -213,7 +171,7 @@ export default function Leads() {
         </div>
       )}
       <NewLeadModal open={modal === 'new'} onClose={() => setModal('')} />
-      <ImportModal open={modal === 'import'} onClose={() => setModal('')} />
+      {modal === 'import' && <Suspense fallback={null}><LeadImport open onClose={() => setModal('')} /></Suspense>}
       <AssignModal open={modal === 'assign'} onClose={() => { setModal(''); setSel([]); }} ids={sel} />
       <BulkWhatsAppModal open={modal === 'wa'} onClose={() => { setModal(''); setSel([]); }} leadIds={sel} />
     </div>

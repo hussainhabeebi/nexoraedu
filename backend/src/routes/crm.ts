@@ -273,39 +273,116 @@ r.post('/leads/:id/counselling', can('leads:update'), ah(async (req, res) => {
   res.status(201).json(c);
 }));
 
-// CRM-03 import with mapping (client maps columns), validation, error report, dup skip/merge
+// CRM-03 import: the client parses Excel/CSV and maps columns; the server validates, matches
+// course/source/owner, checks duplicates and (unless dryRun) creates or merges the leads.
+const importRow = z.object({
+  _row: z.coerce.number().int().optional(),
+  name: z.any().optional(), last_name: z.any().optional(), phone: z.any().optional(), email: z.any().optional(),
+  course: z.any().optional(), source: z.any().optional(), city: z.any().optional(), notes: z.any().optional(), owner: z.any().optional(),
+});
+const importBody = z.object({
+  rows: z.array(importRow).max(5000),
+  duplicates: z.enum(['skip', 'merge']).default('skip'),
+  dryRun: z.boolean().default(false),
+  fileName: z.string().max(200).optional(),
+  defaults: z.object({
+    source: z.string().max(60).optional().nullable(),
+    courseId: z.string().optional().nullable(),
+    /** auto = round-robin (settings), me = importer, user = defaults.ownerId, column = "owner" column then auto */
+    assign: z.enum(['auto', 'me', 'user', 'column']).default('auto'),
+    ownerId: z.string().optional().nullable(),
+  }).default({ assign: 'auto' }),
+});
+type ImportResult = { row: number; status: 'ready' | 'duplicate' | 'created' | 'skipped' | 'merged' | 'error'; message?: string; warnings?: string[]; leadId?: string; code?: string; existing?: { id: string; code: string; name: string; owner: string | null } };
+
+const str = (v: unknown) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+const keyOf = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 r.post('/leads/import', can('leads:create'), ah(async (req, res) => {
-  const { rows, duplicates } = z.object({ rows: z.array(z.record(z.string(), z.any())).max(5000), duplicates: z.enum(['skip', 'merge']).default('skip') }).parse(req.body);
-  const courses = await prisma.course.findMany({ select: { id: true, code: true, name: true } });
-  const findCourse = (v?: string) => (v ? courses.find((c) => c.code.toLowerCase() === v.toLowerCase() || c.name.toLowerCase() === v.toLowerCase())?.id : undefined);
-  const report: { row: number; status: 'created' | 'skipped' | 'merged' | 'error'; message?: string }[] = [];
+  const { rows, duplicates, dryRun, defaults, fileName } = importBody.parse(req.body);
+  const canAssign = userCan(req, 'leads:assign');
+  const [courses, sources, staff] = await Promise.all([
+    prisma.course.findMany({ select: { id: true, code: true, name: true } }),
+    prisma.masterItem.findMany({ where: { type: 'lead_source', isActive: true }, select: { code: true, label: true } }),
+    canAssign ? prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, email: true } }) : Promise.resolve([]),
+  ]);
+  if (defaults.courseId && !courses.some((c) => c.id === defaults.courseId)) throw badRequest('Default course not found.');
+  if (defaults.assign === 'user' && (!canAssign || !staff.some((u) => u.id === defaults.ownerId))) throw badRequest('Choose a valid counselor to assign the leads to.');
+  const findCourse = (v: string) => {
+    const k = keyOf(v);
+    return courses.find((c) => keyOf(c.code) === k || keyOf(c.name) === k) ?? courses.find((c) => k.length >= 3 && (keyOf(c.name).includes(k) || k.includes(keyOf(c.name))));
+  };
+  const findSource = (v: string) => { const k = keyOf(v); return sources.find((x) => keyOf(x.code) === k || keyOf(x.label) === k); };
+  const findOwner = (v: string) => { const k = v.toLowerCase(); return staff.find((u) => u.email.toLowerCase() === k || u.name.toLowerCase() === k); };
+  const defaultSource = (defaults.source && findSource(defaults.source)?.code) || 'import';
+  const seen = new Map<string, number>();
+  const out: ImportResult[] = [];
+
   for (const [i, raw] of rows.entries()) {
-    const parsed = leadInput.safeParse({ ...raw, courseId: findCourse(raw.course) ?? null, source: raw.source || 'import', email: raw.email || null });
-    if (!parsed.success) {
-      report.push({ row: i + 2, status: 'error', message: Object.entries(parsed.error.flatten().fieldErrors).map(([k, v]) => `${k}: ${v?.join(', ')}`).join('; ') });
-      continue;
+    const row = raw._row ?? i + 2;
+    const warnings: string[] = [];
+    const name = [str(raw.name), str(raw.last_name)].filter(Boolean).join(' ');
+    const phone = str(raw.phone).replace(/\.0+$/, '');
+    let email: string | null = str(raw.email).toLowerCase() || null;
+    const errors: string[] = [];
+    if (name.length < 2) errors.push('Name is missing');
+    const digits = phone.replace(/\D/g, '');
+    if (!digits) errors.push('Phone is missing');
+    else if (digits.length < 10 || digits.length > 15) errors.push(`Phone "${phone}" doesn't look valid (needs 10–15 digits)`);
+    if (email && !z.string().email().safeParse(email).success) { warnings.push(`Email "${email}" is invalid and was left out`); email = null; }
+    if (errors.length) { out.push({ row, status: 'error', message: errors.join('; ') }); continue; }
+
+    const pn = normalizePhone(phone);
+    const fileKey = [pn, email].filter(Boolean) as string[];
+    const firstRow = fileKey.map((k) => seen.get(k)).find((x) => x != null);
+    if (firstRow != null) { out.push({ row, status: 'skipped', message: `Same phone/email as row ${firstRow} in this file` }); continue; }
+    fileKey.forEach((k) => seen.set(k, row));
+
+    let courseId = defaults.courseId || null;
+    if (str(raw.course)) {
+      const c = findCourse(str(raw.course));
+      if (c) courseId = c.id; else warnings.push(`Course "${str(raw.course)}" not found${courseId ? ' — default course used' : ''}`);
     }
+    let source = defaultSource;
+    if (str(raw.source)) {
+      const sx = findSource(str(raw.source));
+      if (sx) source = sx.code; else warnings.push(`Source "${str(raw.source)}" not in the source list — "${defaultSource}" used`);
+    }
+    let ownerId: string | null = null;
+    if (!canAssign || defaults.assign === 'me') ownerId = req.user!.id;
+    else if (defaults.assign === 'user') ownerId = defaults.ownerId!;
+    else if (defaults.assign === 'column' && str(raw.owner)) {
+      const o = findOwner(str(raw.owner));
+      if (o) ownerId = o.id; else warnings.push(`Counselor "${str(raw.owner)}" not found — auto-assigned`);
+    }
+    const notes = str(raw.notes).slice(0, 2000) || null;
+    const data = { name: name.slice(0, 120), phone: phone.slice(0, 20), email, courseId, source, city: str(raw.city).slice(0, 80) || null, notes, ownerId };
+
     try {
-      await prisma.$transaction(async (tx) => {
-        const dup = await findDuplicateLead(tx, parsed.data.phone, parsed.data.email);
+      const dup = await findDuplicateLead(prisma, data.phone, data.email);
+      const existing = dup ? { id: dup.id, code: dup.code, name: dup.name, owner: dup.owner?.name ?? null } : undefined;
+      if (dryRun) {
+        out.push({ row, status: dup ? 'duplicate' : 'ready', message: dup ? `Already exists: ${dup.code} — ${dup.name}${dup.owner ? ` (${dup.owner.name})` : ''}` : undefined, warnings, existing });
+        continue;
+      }
+      if (dup && duplicates === 'skip') { out.push({ row, status: 'skipped', message: `Duplicate of ${dup.code} — ${dup.name}`, warnings, existing }); continue; }
+      const result = await prisma.$transaction(async (tx) => {
         if (dup) {
-          if (duplicates === 'merge') {
-            await tx.lead.update({ where: { id: dup.id }, data: { email: dup.email ?? parsed.data.email, courseId: dup.courseId ?? parsed.data.courseId, notes: [dup.notes, parsed.data.notes].filter(Boolean).join('\n') || null } });
-            await tx.leadActivity.create({ data: { leadId: dup.id, type: 'SYSTEM', content: 'Merged with imported record', userId: req.user!.id } });
-            report.push({ row: i + 2, status: 'merged', message: dup.code });
-          } else report.push({ row: i + 2, status: 'skipped', message: `Duplicate of ${dup.code}` });
-          return;
+          await tx.lead.update({ where: { id: dup.id }, data: { email: dup.email ?? data.email, emailNormalized: dup.emailNormalized ?? normalizeEmail(data.email), courseId: dup.courseId ?? data.courseId, city: dup.city ?? data.city, notes: [dup.notes, data.notes].filter(Boolean).join('\n').slice(0, 4000) || null, lastActivityAt: new Date() } });
+          await tx.leadActivity.create({ data: { leadId: dup.id, type: 'SYSTEM', content: `Merged with imported record${fileName ? ` (${fileName}, row ${row})` : ''}`, userId: req.user!.id } });
+          return { status: 'merged' as const, lead: dup };
         }
-        if (!userCan(req, 'leads:assign')) parsed.data.ownerId = req.user!.id;
-        await createLead(tx, parsed.data, req.user!.id);
-        report.push({ row: i + 2, status: 'created' });
+        const lead = await createLead(tx, data, req.user!.id);
+        if (fileName) await tx.leadActivity.create({ data: { leadId: lead.id, type: 'SYSTEM', content: `Imported from ${fileName}, row ${row}`, userId: req.user!.id } });
+        return { status: 'created' as const, lead };
       });
+      out.push({ row, status: result.status, message: result.status === 'merged' ? `Merged into ${result.lead.code}` : undefined, warnings, leadId: result.lead.id, code: result.lead.code });
     } catch (e: any) {
-      report.push({ row: i + 2, status: 'error', message: e.message });
+      out.push({ row, status: 'error', message: e.message });
     }
   }
-  await audit(req, 'IMPORT', 'lead', null, null, { rows: rows.length, created: report.filter((x) => x.status === 'created').length });
-  res.json({ report, summary: report.reduce((a: any, x) => ((a[x.status] = (a[x.status] ?? 0) + 1), a), {}) });
+  if (!dryRun) await audit(req, 'IMPORT', 'lead', null, null, { file: fileName ?? null, rows: rows.length, created: out.filter((x) => x.status === 'created').length, merged: out.filter((x) => x.status === 'merged').length });
+  res.json({ report: out, summary: out.reduce((a: Record<string, number>, x) => ((a[x.status] = (a[x.status] ?? 0) + 1), a), {}) });
 }));
 
 // CRM-16 merge (Sales Manager)
