@@ -7,7 +7,7 @@ import request from 'supertest';
 
 import { app, as, makeUser, prisma, sessionFor } from './helpers';
 const { saveChatwootConfig, clearCwCache } = await import('../src/services/chatwoot');
-const { runBroadcastWorker } = await import('../src/services/broadcast');
+const { hourlyQuota, runBroadcastWorker } = await import('../src/services/broadcast');
 
 // ── Fake Chatwoot ──
 type Call = { method: string; path: string; body: any };
@@ -202,6 +202,35 @@ describe('broadcast lifecycle', () => {
     expect(r.status).toBe('SKIPPED');
     const dup = await request(app).post(`/api/v1/whatsapp/broadcasts/${bid}/duplicate`).set(as(admin));
     expect(dup.body).toMatchObject({ status: 'DRAFT', name: 'Webinar invite (copy)' });
+  });
+
+  it('sends at most the hourly limit and sends the rest automatically as the hour frees up', async () => {
+    const hourAgo = (d: Date) => new Date(d.getTime() - 61 * 60_000);
+    const age = async () => {
+      for (const r of await prisma.waBroadcastRecipient.findMany({ where: { sentAt: { not: null } }, select: { id: true, sentAt: true } }))
+        await prisma.waBroadcastRecipient.update({ where: { id: r.id }, data: { sentAt: hourAgo(r.sentAt!) } });
+    };
+    await age(); // start from an empty window
+    const manual = [1, 2, 3, 4, 5].map((n) => ({ phone: `98000 0010${n}`, name: `Hourly ${n}` }));
+    const c = await request(app).post('/api/v1/whatsapp/broadcasts').set(as(admin)).send({ name: 'Hourly cap', audience: { manual }, messageType: 'TEXT', content: 'Hi {{firstName}}', ratePerMinute: 240 });
+    const bid = c.body.id;
+    const l = await request(app).post(`/api/v1/whatsapp/broadcasts/${bid}/launch`).set(as(admin)).send({});
+    expect(l.body).toMatchObject({ recipients: 5, status: 'SENDING', hourlyLimit: 250 });
+
+    expect(await runBroadcastWorker({ limit: 50, hourlyLimit: 3 })).toEqual({ sent: 3, failed: 0 });
+    expect(await runBroadcastWorker({ limit: 50, hourlyLimit: 3 })).toEqual({ sent: 0, failed: 0 }); // cap reached: waits
+    const b = await prisma.waBroadcast.findUniqueOrThrow({ where: { id: bid } });
+    expect(b.status).toBe('SENDING');
+    expect(await prisma.waBroadcastRecipient.count({ where: { broadcastId: bid, status: 'QUEUED' } })).toBe(2);
+    const q = await hourlyQuota(3);
+    expect(q).toMatchObject({ limit: 3, used: 3, remaining: 0 });
+    expect(q.nextSlotAt!.getTime()).toBeGreaterThan(Date.now() + 55 * 60_000);
+    const d = await request(app).get(`/api/v1/whatsapp/broadcasts/${bid}`).set(as(admin));
+    expect(d.body.quota).toMatchObject({ limit: 250, used: 3, remaining: 247 });
+
+    await age(); // an hour later
+    expect(await runBroadcastWorker({ limit: 50, hourlyLimit: 3 })).toEqual({ sent: 2, failed: 0 });
+    expect((await prisma.waBroadcast.findUniqueOrThrow({ where: { id: bid } })).status).toBe('COMPLETED');
   });
 
   it('builds audiences from CRM leads scoped to the counselor', async () => {

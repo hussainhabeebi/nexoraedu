@@ -160,10 +160,20 @@ export function StatusBar({ s, height = 'h-2.5', legend = false, className }: { 
 }
 
 export const progressOf = (s?: BStats | null) => (s && s.total ? Math.round(((s.total - s.pending) / s.total) * 100) : 0);
+/** At most this many broadcast messages go out per hour (all campaigns together); the rest is sent automatically later. */
+export const HOURLY_LIMIT = 250;
+
+/** Minutes to send n messages at `rate`/min under the hourly cap (assuming the hour starts empty). */
+export function sendMinutes(n: number, rate: number, hourly = HOURLY_LIMIT) {
+  if (n <= 0) return 0;
+  const fullHours = Math.ceil(n / hourly) - 1;
+  return fullHours * 60 + Math.ceil((n - fullHours * hourly) / Math.max(1, rate));
+}
+export const fmtMinutes = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
+
 export function eta(s: BStats | undefined, rate: number) {
   if (!s?.pending) return null;
-  const min = Math.ceil(s.pending / Math.max(1, rate));
-  return min < 60 ? `~${min} min left` : `~${Math.floor(min / 60)} h ${min % 60} min left`;
+  return `~${fmtMinutes(sendMinutes(s.pending, rate))} left`;
 }
 
 /** Live strip of broadcasts that are sending, paused or scheduled. Polls every 5 s while anything is active. */

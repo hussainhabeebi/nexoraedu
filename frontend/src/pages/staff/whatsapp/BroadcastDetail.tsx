@@ -86,6 +86,12 @@ export default function BroadcastDetail() {
         </>}
       />
 
+      {x.status === 'SENDING' && x.quota && x.quota.remaining === 0 && s?.pending > 0 && (
+        <div className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+          <span><b>Hourly limit reached:</b> {x.quota.limit} WhatsApp broadcast messages were sent in the last hour. The remaining {s.pending.toLocaleString('en-IN')} are queued and go out automatically{x.quota.nextSlotAt ? <> from <b>{new Date(x.quota.nextSlotAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</b></> : ''}. Nothing to do.</span>
+        </div>
+      )}
       {x.status === 'PAUSED' && x.pausedReason && (
         <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span><b>Paused:</b> {x.pausedReason}. Fix the issue (e.g. WhatsApp settings), then resume.</span></div>
       )}
@@ -104,7 +110,7 @@ export default function BroadcastDetail() {
           </div>
           <div className="text-right text-sm text-slate-600">
             <p><b className="text-slate-900">{num(s.total - s.pending)}</b> of <b className="text-slate-900">{num(s.total)}</b> recipients processed</p>
-            <p className="text-xs text-slate-500">Speed {x.ratePerMinute}/min{x.status === 'SENDING' && <span className="ml-2 inline-flex items-center gap-1 text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />live</span>}</p>
+            <p className="text-xs text-slate-500">Speed {x.ratePerMinute}/min · max {x.quota?.limit ?? 250}/hour{x.status === 'SENDING' && <span className="ml-2 inline-flex items-center gap-1 text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />live</span>}</p>
           </div>
         </div>
         <StatusBar s={s} height="h-4" legend />

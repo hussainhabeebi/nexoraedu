@@ -264,7 +264,7 @@ export async function launchBroadcast(req: Request, b: WaBroadcast, scheduledAt?
   });
   if (!cur.count) throw badRequest('This broadcast was already launched.');
   if (sendNow && config.appEnv !== 'test') background(() => runBroadcastWorker());
-  return { recipients: recipients.length, breakdown, status: sendNow ? 'SENDING' : 'SCHEDULED' };
+  return { recipients: recipients.length, breakdown, status: sendNow ? 'SENDING' : 'SCHEDULED', hourlyLimit: HOURLY_LIMIT };
 }
 
 const LAUNCH_CHUNK = 250;
@@ -300,14 +300,41 @@ export async function loadMedia(url: string): Promise<WaFile> {
  * Workers per-invocation limits. Broadcasts faster than MAX_PER_RUN / minute are sent at MAX_PER_RUN / minute.
  */
 const MAX_PER_RUN = 100;
+
+/**
+ * Hourly cap across ALL broadcasts: at most HOURLY_LIMIT messages in any rolling 60 minutes. Recipients over the
+ * cap stay QUEUED and are sent automatically by later Cron runs as the window frees up (no staff action needed).
+ */
+export const HOURLY_LIMIT = 250;
+const HOUR = 60 * 60_000;
+
+/** How much of the hourly cap is used, and when the next message may go out if it is full. */
+export async function hourlyQuota(limit = HOURLY_LIMIT, now = Date.now()) {
+  const since = new Date(now - HOUR);
+  // Sent in the window, plus messages being sent right now (claimed, not yet confirmed).
+  const [sent, sending] = await Promise.all([
+    prisma.waBroadcastRecipient.count({ where: { sentAt: { gte: since } } }),
+    prisma.waBroadcastRecipient.count({ where: { status: 'SENDING' } }),
+  ]);
+  const used = sent + sending;
+  let nextSlotAt: Date | null = null;
+  if (used >= limit) {
+    // The window frees one slot each time its oldest send turns an hour old.
+    const k = Math.max(0, Math.min(sent - 1, used - limit));
+    const at = await prisma.waBroadcastRecipient.findMany({ where: { sentAt: { gte: since } }, orderBy: { sentAt: 'asc' }, skip: k, take: 1, select: { sentAt: true } });
+    nextSlotAt = at[0]?.sentAt ? new Date(at[0].sentAt.getTime() + HOUR) : new Date(now + 60_000);
+  }
+  return { limit, used, remaining: Math.max(0, limit - used), nextSlotAt };
+}
 const RUN_BUDGET_MS = 45_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * One worker pass (every-minute Cron Trigger, and right after a launch): promote due scheduled broadcasts, then
- * send the next slice of each active broadcast, up to its messages-per-minute limit. Safe to run concurrently.
+ * send the next slice of each active broadcast, up to its messages-per-minute limit and the shared hourly cap.
+ * Safe to run concurrently.
  */
-export async function runBroadcastWorker(opts: { limit?: number; pace?: boolean } = {}) {
+export async function runBroadcastWorker(opts: { limit?: number; pace?: boolean; hourlyLimit?: number } = {}) {
   const started = Date.now();
   const totals = { sent: 0, failed: 0 };
   const now = new Date();
@@ -319,7 +346,10 @@ export async function runBroadcastWorker(opts: { limit?: number; pace?: boolean 
   });
   const active = await prisma.waBroadcast.findMany({ where: { status: 'SENDING' }, orderBy: { startedAt: 'asc' } });
   const pace = opts.pace ?? config.appEnv !== 'test';
-  let budget = opts.limit ?? MAX_PER_RUN;
+  if (!active.length) return totals;
+  // Never more than the hourly cap allows; the rest waits in the queue for the next runs.
+  const quota = await hourlyQuota(opts.hourlyLimit);
+  let budget = Math.min(opts.limit ?? MAX_PER_RUN, quota.remaining);
   for (const b of active) {
     if (budget <= 0 || Date.now() - started > RUN_BUDGET_MS) break;
     const r = await processSlice(b, Math.min(budget, opts.limit ?? b.ratePerMinute), pace ? started : null);

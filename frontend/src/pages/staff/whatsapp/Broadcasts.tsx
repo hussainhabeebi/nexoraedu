@@ -36,6 +36,14 @@ export default function Broadcasts() {
         <Stat label="Reply rate" value={`${pct(o?.replied ?? 0, o?.sent ?? 0)}%`} hint={`${num(o?.replied ?? 0)} replies`} tone="violet" icon={<MessageSquareReply className="h-5 w-5" />} />
         <Stat label="Opted out" value={num(o?.optOuts ?? 0)} hint={`${num(o?.failed ?? 0)} failed · 30d`} tone="rose" icon={<ShieldOff className="h-5 w-5" />} />
       </div>
+      {o?.quota && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
+          <span className="font-medium">Hourly limit</span>
+          <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-100"><div className={`h-full rounded-full ${o.quota.remaining ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(100, (o.quota.used / o.quota.limit) * 100)}%` }} /></div>
+          <span className="text-slate-600">{num(o.quota.used)} of {num(o.quota.limit)} messages used in the last hour</span>
+          <span className="text-xs text-slate-500">{o.quota.remaining ? 'Messages over the limit wait in the queue and go out automatically in the next hour.' : <>Limit reached: queued messages continue automatically{o.quota.nextSlotAt ? ` from ${new Date(o.quota.nextSlotAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : ''}.</>}</span>
+        </div>
+      )}
       <ActiveBroadcasts />
       <Tabs<Tab>
         value={tab}

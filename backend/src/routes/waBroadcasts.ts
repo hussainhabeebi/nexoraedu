@@ -11,7 +11,7 @@ import { normalizePhone, toCsv } from '../lib/util';
 import { sendWhatsApp, inboxTemplates } from '../services/chatwoot';
 import { upload, verifyUploads } from '../lib/upload';
 import { atomic } from '../lib/db';
-import { audienceSchema, BROADCAST_VARIABLES, broadcastStats, launchBroadcast, loadMedia, mediaPublicUrl, renderFor, resolveAudience } from '../services/broadcast';
+import { audienceSchema, BROADCAST_VARIABLES, broadcastStats, HOURLY_LIMIT, hourlyQuota, launchBroadcast, loadMedia, mediaPublicUrl, renderFor, resolveAudience } from '../services/broadcast';
 import { LIBRARY_GROUPS, libraryParamCount, TEMPLATE_LIBRARY } from '../services/templateLibrary';
 
 const r = Router();
@@ -38,7 +38,7 @@ async function getBroadcast(id: string) {
   return b;
 }
 
-r.get('/broadcasts/variables', B, (_req, res) => res.json({ items: BROADCAST_VARIABLES }));
+r.get('/broadcasts/variables', B, (_req, res) => res.json({ items: BROADCAST_VARIABLES, hourlyLimit: HOURLY_LIMIT }));
 
 /** Headline numbers for the last N days (default 30). */
 r.get('/broadcasts/overview', B, ah(async (req, res) => {
@@ -55,7 +55,7 @@ r.get('/broadcasts/overview', B, ah(async (req, res) => {
   const failed = await prisma.waBroadcastRecipient.count({ where: { status: 'FAILED', updatedAt: { gte: since } } });
   const delivered = n('DELIVERED') + n('READ');
   const sent = n('SENT') + delivered;
-  res.json({ days, campaigns, active, sent, delivered, read: n('READ'), replied, failed, optOuts });
+  res.json({ days, campaigns, active, sent, delivered, read: n('READ'), replied, failed, optOuts, quota: await hourlyQuota() });
 }));
 
 r.get('/broadcasts', B, ah(async (req, res) => {
@@ -88,7 +88,8 @@ r.get('/broadcasts/:id', B, ah(async (req, res) => {
   const b = await getBroadcast(req.params.id);
   const stats = (await broadcastStats([b.id]))[b.id];
   const sample = await prisma.waBroadcastRecipient.findFirst({ where: { broadcastId: b.id }, orderBy: { createdAt: 'asc' } });
-  res.json({ ...b, stats, preview: sample ? renderFor(b, sample.vars as any).content : null });
+  const quota = ['SENDING', 'SCHEDULED', 'PAUSED'].includes(b.status) ? await hourlyQuota() : null;
+  res.json({ ...b, stats, quota, preview: sample ? renderFor(b, sample.vars as any).content : null });
 }));
 
 r.put('/broadcasts/:id', B, ah(async (req, res) => {

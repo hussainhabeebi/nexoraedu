@@ -9,7 +9,7 @@ import { parseCsv } from '@/lib/csv';
 import { useBatches, useCourses, useGet, useMasters, useMut, useStaff } from '@/lib/hooks';
 import { num, toLocalInput } from '@/lib/format';
 import { Badge, cx, Input, Modal, PageHeader, PageLoader, Select, Spinner, Textarea, useDebounced } from '@/components/ui';
-import { fillPreview, MediaField, PhonePreview, SAMPLE_VARS } from '@/components/wa/WaKit';
+import { fillPreview, fmtMinutes, HOURLY_LIMIT, MediaField, PhonePreview, SAMPLE_VARS, sendMinutes } from '@/components/wa/WaKit';
 
 const LEAD_STATUSES = ['NEW', 'CONTACTED', 'INTERESTED', 'COUNSELLED', 'APPLICATION', 'ADMITTED', 'NOT_INTERESTED', 'LOST'];
 const STUDENT_STATUSES = ['ADMITTED', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'WITHDRAWN'];
@@ -353,7 +353,7 @@ export default function BroadcastEditor() {
                     </div>
                     {schedule.mode === 'later' && <input type="datetime-local" className="input mt-2" value={schedule.at} min={toLocalInput(new Date())} onChange={(e) => setSchedule({ ...schedule, at: e.target.value })} />}
                   </div>
-                  <Select label="Sending speed" value={String(f.ratePerMinute)} onChange={(e) => set({ ratePerMinute: Number(e.target.value) })} hint={est?.total ? `≈ ${Math.ceil(est.total / f.ratePerMinute)} min for ${num(est.total)} recipients` : 'Slower sending protects your number’s quality rating.'}
+                  <Select label="Sending speed" value={String(f.ratePerMinute)} onChange={(e) => set({ ratePerMinute: Number(e.target.value) })} hint={est?.total ? `≈ ${fmtMinutes(sendMinutes(est.total, f.ratePerMinute))} for ${num(est.total)} recipients${est.total > HOURLY_LIMIT ? ` (max ${HOURLY_LIMIT} per hour)` : ''}` : `Slower sending protects your number’s quality rating. Max ${HOURLY_LIMIT} messages per hour.`}
                     options={[10, 20, 30, 60, 120, 240].map((n) => ({ value: String(n), label: `${n} messages / minute` }))} />
                 </div>
               </div>
@@ -420,6 +420,7 @@ export default function BroadcastEditor() {
         footer={<><button className="btn-secondary" onClick={() => setConfirm(false)}>Cancel</button><button className="btn-success" disabled={launch.isPending} onClick={() => launch.mutate(undefined)}>{launch.isPending ? <Spinner className="h-4 w-4 text-white" /> : <Rocket className="h-4 w-4" />} Confirm</button></>}>
         <p className="text-sm text-slate-600">
           <b>{num(est?.total ?? 0)}</b> people will receive “{f.name}” from your WhatsApp number{schedule.mode === 'later' ? <> on <b>{new Date(schedule.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</b></> : ' starting now'}, at up to {f.ratePerMinute} messages a minute.
+          {(est?.total ?? 0) > HOURLY_LIMIT && <> At most <b>{HOURLY_LIMIT} messages go out per hour</b>: the first {HOURLY_LIMIT} go out in the first hour, and the remaining <b>{num((est?.total ?? 0) - HOURLY_LIMIT)}</b> are sent automatically over the next hours (about {fmtMinutes(sendMinutes(est?.total ?? 0, f.ratePerMinute))} in total).</>}
           The audience is captured at launch. You can pause or cancel at any time from the report. Sent by <b>{user?.name}</b>.
         </p>
       </Modal>
