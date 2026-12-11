@@ -3,13 +3,18 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { isHardened } from '../config';
 import { ah, HttpError } from '../lib/http';
 import { normalizePhone } from '../lib/util';
 import { getChatwootConfig } from '../services/chatwoot';
 import { notifyUser } from '../services/notify';
-import { onInboundMessage, onMessageStatus } from '../services/broadcast';
+import { isNexoraOutgoing, onInboundMessage, onMessageStatus } from '../services/broadcast';
 import { createLead, findDuplicateLead } from './crm';
+import { findOrCreateLeadForPhone, matchContact } from '../services/chatbot/contacts';
+import { chatbotState, onOutgoingMessage, runBot } from '../services/chatbot/bot';
+import { background } from '../lib/background';
 import { recordPayment } from '../services/finance';
+import { atomic } from '../lib/db';
 
 const r = Router();
 
@@ -22,13 +27,15 @@ const safeEq = (a: string, b: string) => {
 /**
  * Chatwoot webhook (Settings → Integrations → Webhooks in Chatwoot, events: message_created,
  * conversation_created, conversation_status_changed, message_updated).
- * URL: {API_BASE_URL}/api/v1/webhooks/chatwoot?token={webhookSecret}
+ * URL: {API_BASE_URL}/api/v1/webhooks/chatwoot?token={webhookSecret}  (or header X-Webhook-Token)
  */
 r.post('/chatwoot', ah(async (req, res) => {
   const c = await getChatwootConfig();
-  const token = String(req.query.token || req.get('x-webhook-token') || '');
+  // S16 / LOG-02: header preferred. The ?token= form is still accepted because Chatwoot webhooks may not support custom
+  // headers (to be verified for the deployed Chatwoot version); our access/error logs strip query strings.
+  const token = String(req.get('x-webhook-token') || req.query.token || '');
   if (c.webhookSecret && !safeEq(token, c.webhookSecret)) throw new HttpError(401, 'Invalid webhook token', 'UNAUTHORIZED');
-  if (!c.webhookSecret && process.env.NODE_ENV === 'production') throw new HttpError(401, 'Webhook secret not configured', 'UNAUTHORIZED');
+  if (!c.webhookSecret && (isHardened || process.env.NODE_ENV === 'production')) throw new HttpError(401, 'Webhook secret not configured', 'UNAUTHORIZED');
   const e = req.body ?? {};
   const started = Date.now();
   try {
@@ -41,24 +48,58 @@ r.post('/chatwoot', ah(async (req, res) => {
       if (!rawPhone) return res.json({ ignored: 'no phone' });
       const phone = normalizePhone(String(rawPhone));
       const conversationId = Number(e.conversation?.id);
-      let lead = await prisma.lead.findFirst({ where: { phoneNormalized: phone }, orderBy: { createdAt: 'desc' } });
-      const student = await prisma.student.findUnique({ where: { phoneNormalized: phone } });
-      if (!lead && !student && c.autoCreateLeads) {
-        lead = await prisma.$transaction((tx) => createLead(tx, { name: sender.name || phone, phone, email: sender.email || null, source: 'whatsapp', notes: `First WhatsApp message: ${String(e.content ?? '').slice(0, 500)}` }, undefined, { chatwootContactId: Number(sender.id) || null, chatwootConversationId: conversationId || null }));
+      const content = String(e.content ?? '');
+      // Each Chatwoot message is processed once: a retried or duplicated event creates no second lead, activity,
+      // notification or chatbot reply.
+      let eventId: string | null = null;
+      if (e.id != null && conversationId) {
+        try {
+          eventId = (await prisma.chatwootMessageEvent.create({ data: { chatwootMessageId: String(e.id), conversationId } })).id;
+        } catch (err: any) {
+          if (err?.code === 'P2002' || /UNIQUE constraint failed/i.test(String(err?.message))) {
+            await prisma.integrationLog.create({ data: { name: 'chatwoot-webhook', method: 'POST', endpoint: 'message_created (duplicate)', status: 200, durationMs: Date.now() - started } });
+            return res.json({ ok: true, duplicate: true });
+          }
+          throw err;
+        }
+      }
+      const m = await matchContact(phone);
+      let lead = m.lead;
+      // Students and parents never become leads; a new number becomes ONE lead (per-phone lock).
+      if (!lead && m.kind === 'UNKNOWN' && c.autoCreateLeads) {
+        lead = (await findOrCreateLeadForPhone(phone, sender.name || null, content || '[attachment]', { chatwootContactId: Number(sender.id) || null, chatwootConversationId: conversationId || null })).lead;
       }
       if (lead) {
-        await prisma.$transaction([
-          prisma.leadActivity.create({ data: { leadId: lead.id, type: 'WHATSAPP', direction: 'INBOUND', content: String(e.content ?? '[attachment]'), meta: { conversationId, messageId: e.id } } }),
-          prisma.lead.update({ where: { id: lead.id }, data: { lastActivityAt: new Date(), chatwootConversationId: conversationId || lead.chatwootConversationId, chatwootContactId: Number(sender.id) || lead.chatwootContactId } }),
-        ]);
-        if (lead.ownerId) await notifyUser(lead.ownerId, `WhatsApp from ${lead.name}`, String(e.content ?? '').slice(0, 140), `/staff/leads/${lead.id}`);
+        const l = lead;
+        await atomic(async (tx) => {
+          await tx.leadActivity.create({ data: { leadId: l.id, type: 'WHATSAPP', direction: 'INBOUND', content: content || '[attachment]', meta: { conversationId, messageId: e.id } } });
+          await tx.lead.update({ where: { id: l.id }, data: { lastActivityAt: new Date(), chatwootConversationId: conversationId || l.chatwootConversationId, chatwootContactId: Number(sender.id) || l.chatwootContactId } });
+        });
+        if (lead.ownerId) await notifyUser(lead.ownerId, `WhatsApp from ${lead.name}`, content.slice(0, 140), `/staff/leads/${lead.id}`);
       }
-      if (student) {
-        await prisma.studentHistory.create({ data: { studentId: student.id, type: 'COMMUNICATION', message: `WhatsApp received: ${String(e.content ?? '').slice(0, 200)}` } });
+      const studentId = m.student?.id ?? m.guardian?.studentId ?? null;
+      if (studentId) {
+        await prisma.studentHistory.create({ data: { studentId, type: 'COMMUNICATION', message: `WhatsApp received${m.kind === 'PARENT' ? ' from parent / guardian' : ''}: ${content.slice(0, 200)}` } });
       }
-      // Broadcast reply attribution + STOP / START opt-out keywords
-      const kw = await onInboundMessage(phone, String(e.content ?? ''), conversationId || null, sender.name ?? null);
+      // Broadcast reply attribution + STOP / START opt-out keywords (answered here, so the AI assistant stays out of it)
+      const kw = await onInboundMessage(phone, content, conversationId || null, sender.name ?? null);
       if (kw.optedOut && lead) await prisma.leadActivity.create({ data: { leadId: lead.id, type: 'SYSTEM', content: 'Opted out of WhatsApp broadcasts (replied STOP)' } });
+      if (eventId) {
+        const kind = m.kind === 'UNKNOWN' && lead ? 'LEAD' : m.kind;
+        const state = await chatbotState();
+        const bot = state.enabled && !kw.keyword;
+        await prisma.chatwootMessageEvent.update({ where: { id: eventId }, data: { contactKind: kind, leadId: lead?.id ?? null, botStatus: bot ? 'PENDING' : state.enabled ? 'SKIPPED' : 'OFF', ...(state.enabled && kw.keyword && { botReason: 'Opt-out keyword (answered by Nexora)' }) } });
+        // The AI reply runs after Chatwoot has its answer (waitUntil on Cloudflare), so the webhook stays fast.
+        if (bot) background(() => runBot({ eventId: eventId!, conversationId, messageId: String(e.id), content, kind, leadId: lead?.id ?? null, phone }));
+      }
+    } else if (e.event === 'message_created' && (e.message_type === 'outgoing' || e.message_type === 1) && !e.private && e.conversation?.id) {
+      // An outgoing message: Nexora's own (broadcast, opt-out confirmation), the chatbot's reply (ignored),
+      // or a staff reply, which hands the conversation over.
+      const rawTo = e.conversation?.meta?.sender?.phone_number || e.conversation?.contact_inbox?.source_id;
+      const who = (await isNexoraOutgoing(Number(e.id), String(e.content ?? ''), rawTo ? normalizePhone(String(rawTo)) : null))
+        ?? (await onOutgoingMessage(Number(e.conversation.id), String(e.id ?? ''), String(e.content ?? '')));
+      await prisma.integrationLog.create({ data: { name: 'chatwoot-webhook', method: 'POST', endpoint: `message_created (outgoing, ${who})`, status: 200, durationMs: Date.now() - started } });
+      return res.json({ ok: true, outgoing: who });
     } else if (e.event === 'message_updated' && e.id) {
       // Delivery/read status updates for messages we sent
       const status = String(e.status || '').toUpperCase();
@@ -86,7 +127,7 @@ r.post('/website-leads', ah(async (req, res) => {
     await prisma.leadActivity.create({ data: { leadId: dup.id, type: 'SYSTEM', content: `Repeat enquiry via ${d.source}: ${d.message ?? ''}` } });
     return res.json({ ok: true, duplicate: true });
   }
-  await prisma.$transaction((tx) => createLead(tx, { name: d.name, phone: d.phone, email: d.email, courseId: course?.id, source: d.source, notes: d.message }));
+  await atomic((tx) => createLead(tx, { name: d.name, phone: d.phone, email: d.email, courseId: course?.id, source: d.source, notes: d.message }));
   res.status(201).json({ ok: true });
 }));
 
@@ -108,7 +149,7 @@ r.post('/payment', ah(async (req: any, res) => {
   if (!st) throw new HttpError(404, 'Unknown student', 'NOT_FOUND');
   const existing = await prisma.payment.findUnique({ where: { gatewayRef: d.transactionId } });
   if (existing) return res.json({ ok: true, duplicate: true, receipt: existing.receiptNumber });
-  const p = await prisma.$transaction((tx) => recordPayment(tx, { studentId: st.id, amount: d.amount, mode: 'ONLINE', reference: d.transactionId, gatewayRef: d.transactionId, payer: st.fullName }));
+  const p = await atomic((tx) => recordPayment(tx, { studentId: st.id, amount: d.amount, mode: 'ONLINE', reference: d.transactionId, gatewayRef: d.transactionId, payer: st.fullName }));
   res.json({ ok: true, receipt: p.receiptNumber });
 }));
 

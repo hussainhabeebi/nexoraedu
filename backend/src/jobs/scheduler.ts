@@ -1,38 +1,16 @@
 /** Workflow automation (SRS §5.7): fee reminders, follow-up reminders, inactivity alerts, exam auto-submit. */
 import { prisma } from '../lib/prisma';
+import { purgeExpiredRateLimits } from '../lib/rate-store';
 import { getSettings } from '../lib/settings';
-import { money } from '../lib/util';
-import { notify, notifyRole, notifyUser } from '../services/notify';
+import { notifyRole, notifyUser } from '../services/notify';
+import { runFeeReminders } from '../services/feeReminders';
 import { finalizeAttempt } from '../routes/portal';
-import { startBroadcastWorker } from '../services/broadcast';
+import { runBroadcastWorker } from '../services/broadcast';
 
 const DAY = 864e5;
 
-/** FIN-08: reminders N days before / after due date (once per day per installment). */
-export async function runFeeReminders(force = false) {
-  const s = await getSettings();
-  const today = new Date(new Date().setHours(0, 0, 0, 0));
-  const offsets = [...s.finance.reminderDaysBefore.map((d) => -d), 0, ...s.finance.reminderDaysAfter];
-  const insts = await prisma.installment.findMany({
-    where: { status: { not: 'PAID' }, dueDate: { gte: new Date(today.getTime() - 120 * DAY), lte: new Date(today.getTime() + 30 * DAY) }, ...(force ? {} : { OR: [{ lastReminderAt: null }, { lastReminderAt: { lt: today } }] }) },
-    include: { feePlan: { include: { student: { include: { lead: true } } } } },
-  });
-  let sent = 0;
-  for (const i of insts) {
-    const st = i.feePlan.student;
-    if (['WITHDRAWN', 'TERMINATED', 'COMPLETED'].includes(st.status)) continue;
-    const diff = Math.round((today.getTime() - new Date(i.dueDate).setHours(0, 0, 0, 0)) / DAY);
-    if (!force && !offsets.includes(diff)) continue;
-    if (force && diff < -Math.max(...s.finance.reminderDaysBefore, 0)) continue;
-    const key = diff < 0 ? 'fee.reminder_upcoming' : 'fee.reminder_overdue';
-    await notify(key, { userId: st.userId, name: st.fullName, email: st.email, phone: st.phone, conversationId: st.lead?.chatwootConversationId }, {
-      name: st.fullName, amount: money(Number(i.amount) - Number(i.paidAmount)).toFixed(2), dueDate: i.dueDate.toLocaleDateString('en-IN'), installment: i.seq, days: Math.abs(diff),
-    });
-    await prisma.installment.update({ where: { id: i.id }, data: { lastReminderAt: new Date() } });
-    sent++;
-  }
-  return sent;
-}
+/** FIN-08 fee reminders: see services/feeReminders.ts (stages, guardians, de-duplication, retries). */
+export { runFeeReminders };
 
 /** CRM-08 reminders for due follow-ups (15 min ahead) + CRM-09 inactivity alert to Sales Manager. */
 export async function runCrmReminders() {
@@ -71,23 +49,34 @@ export async function runExamSweeper() {
   return n;
 }
 
-let started = false;
-export function startScheduler() {
-  if (started) return;
-  started = true;
-  const safe = (name: string, fn: () => Promise<unknown>) => () => fn().catch((e) => console.error(`[job ${name}]`, e));
-  setInterval(safe('crm', runCrmReminders), 5 * 60_000);
-  setInterval(safe('exam', runExamSweeper), 60_000);
-  startBroadcastWorker();
-  let lastDaily = '';
-  setInterval(safe('daily', async () => {
-    const now = new Date();
-    const key = now.toDateString();
-    if (now.getHours() >= 9 && lastDaily !== key) {
-      lastDaily = key;
-      await runFeeReminders();
-      await runDailyDigest();
+/**
+ * Cron Triggers (wrangler.jsonc `triggers.crons`, times in UTC):
+ *   * * * * *     exam auto-submit sweeper (EXM-09), WhatsApp broadcast sending (one minute's quota per run)
+ *   *\/5 * * * *  CRM follow-up reminders (CRM-08/09)
+ *   30 3 * * *    09:00 India time: fee reminders (FIN-08) and the daily digest
+ * Every job is safe to run again (reminders are marked as sent), so a retried or overlapping run sends nothing twice.
+ */
+export async function runScheduled(cron: string, _at: Date = new Date()) {
+  if (process.env.JOBS_ENABLED === 'false') return;
+  const safe = async (name: string, fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+    } catch (e) {
+      console.error(`[job ${name}]`, e);
     }
-  }), 10 * 60_000);
-  console.log('[scheduler] started');
+  };
+  if (cron === '* * * * *') {
+    await safe('exam', runExamSweeper);
+    await safe('broadcasts', () => runBroadcastWorker());
+  }
+  else if (cron === '*/5 * * * *') {
+    await safe('crm', runCrmReminders);
+    // Fee reminders continue in small batches through the day (bounded work per run), and failed ones are retried.
+    await safe('fees', () => runFeeReminders());
+  }
+  else if (cron === '30 3 * * *') {
+    await safe('fees', () => runFeeReminders());
+    await safe('digest', runDailyDigest);
+    await safe('rate-limits', purgeExpiredRateLimits);
+  } else console.warn(`[scheduler] no job for cron "${cron}"`);
 }

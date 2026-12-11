@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type Reac
 import clsx from 'clsx';
 import { AlertTriangle, Inbox, Loader2, X } from 'lucide-react';
 import { initials, label } from '@/lib/format';
+import { api } from '@/lib/api';
 
 export const cx = clsx;
 
@@ -65,13 +66,14 @@ const STATUS_TONE: Record<string, string> = {
   WITHDRAWN: 'bg-slate-100 text-slate-600 ring-slate-200', TERMINATED: 'bg-rose-50 text-rose-700 ring-rose-200', APPLIED: 'bg-amber-50 text-amber-700 ring-amber-200',
   PENDING: 'bg-amber-50 text-amber-700 ring-amber-200', APPROVED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', REJECTED: 'bg-rose-50 text-rose-700 ring-rose-200', RETURNED: 'bg-slate-100 text-slate-700 ring-slate-200',
   VERIFIED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', POSTED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', CANCELLED: 'bg-rose-50 text-rose-700 ring-rose-200', CANCEL_REQUESTED: 'bg-amber-50 text-amber-700 ring-amber-200',
+  UNPAID: 'bg-slate-100 text-slate-700 ring-slate-200', QUEUED: 'bg-sky-50 text-sky-700 ring-sky-200', SENDING: 'bg-sky-50 text-sky-700 ring-sky-200',
   PAID: 'bg-emerald-50 text-emerald-700 ring-emerald-200', PARTIAL: 'bg-amber-50 text-amber-700 ring-amber-200', DUE: 'bg-slate-100 text-slate-700 ring-slate-200', OVERDUE: 'bg-rose-50 text-rose-700 ring-rose-200',
   PLANNED: 'bg-sky-50 text-sky-700 ring-sky-200', RUNNING: 'bg-emerald-50 text-emerald-700 ring-emerald-200', DRAFT: 'bg-slate-100 text-slate-700 ring-slate-200', SCHEDULED: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   SUBMITTED: 'bg-sky-50 text-sky-700 ring-sky-200', UNDER_REVIEW: 'bg-indigo-50 text-indigo-700 ring-indigo-200', PENDING_APPROVAL: 'bg-amber-50 text-amber-700 ring-amber-200',
   ISSUED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', REVOKED: 'bg-rose-50 text-rose-700 ring-rose-200', EVALUATED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', IN_PROGRESS: 'bg-amber-50 text-amber-700 ring-amber-200',
   PRESENT: 'bg-emerald-50 text-emerald-700 ring-emerald-200', ABSENT: 'bg-rose-50 text-rose-700 ring-rose-200', LATE: 'bg-amber-50 text-amber-700 ring-amber-200', EXCUSED: 'bg-slate-100 text-slate-700 ring-slate-200',
   SENT: 'bg-emerald-50 text-emerald-700 ring-emerald-200', DELIVERED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', READ: 'bg-sky-50 text-sky-700 ring-sky-200', FAILED: 'bg-rose-50 text-rose-700 ring-rose-200', SKIPPED: 'bg-slate-100 text-slate-500 ring-slate-200',
-  SENDING: 'bg-emerald-50 text-emerald-700 ring-emerald-200', PAUSED: 'bg-amber-50 text-amber-700 ring-amber-200', QUEUED: 'bg-slate-100 text-slate-600 ring-slate-200', REPLIED: 'bg-violet-50 text-violet-700 ring-violet-200',
+  PAUSED: 'bg-amber-50 text-amber-700 ring-amber-200', REPLIED: 'bg-violet-50 text-violet-700 ring-violet-200',
   APPLIED_: '',
 };
 /** Status chip — text label always present (UI-22: never colour alone). */
@@ -79,9 +81,26 @@ export function Badge({ status, children, className }: { status?: string; childr
   return <span className={cx('chip ring-1 ring-inset', STATUS_TONE[status ?? ''] ?? 'bg-slate-100 text-slate-700 ring-slate-200', className)}>{children ?? label(status)}</span>;
 }
 
+/** Protected images (student photos) need the bearer token, so they are fetched and shown as blob URLs. */
+function useProtectedImage(src?: string | null) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!src || !src.startsWith('/api/v1/')) return setUrl(src ?? null);
+    let alive = true;
+    let obj: string | null = null;
+    api(src.replace(/^\/api\/v1/, ''), { raw: true })
+      .then((r: Response) => r.blob())
+      .then((b) => { if (alive) { obj = URL.createObjectURL(b); setUrl(obj); } })
+      .catch(() => alive && setUrl(null));
+    return () => { alive = false; if (obj) URL.revokeObjectURL(obj); };
+  }, [src]);
+  return url;
+}
+
 export function Avatar({ name, src, size = 'md' }: { name: string; src?: string | null; size?: 'sm' | 'md' | 'lg' }) {
   const s = { sm: 'h-8 w-8 text-xs', md: 'h-10 w-10 text-sm', lg: 'h-16 w-16 text-lg' }[size];
-  if (src) return <img src={src} alt="" className={cx('rounded-full object-cover', s)} />;
+  const url = useProtectedImage(src);
+  if (url) return <img src={url} alt="" className={cx('rounded-full object-cover', s)} />;
   return <div className={cx('flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-accent-500 font-semibold text-white', s)}>{initials(name)}</div>;
 }
 

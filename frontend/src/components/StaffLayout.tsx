@@ -19,7 +19,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { to: '/staff/leads', label: 'Leads', icon: UserPlus, perm: ['leads:read'] },
       { to: '/staff/follow-ups', label: 'Follow-ups', icon: PhoneCall, perm: ['leads:read'] },
-      { to: '/staff/applications', label: 'Applications', icon: FileText, perm: ['leads:read', 'students:read'] },
+      { to: '/staff/applications', label: 'Applications', icon: FileText, perm: ['leads:read', 'students:manage'] },
       { to: '/staff/whatsapp', label: 'WhatsApp inbox', icon: MessageCircle, perm: ['whatsapp:send'] },
       { to: '/staff/whatsapp/broadcasts', label: 'WhatsApp broadcasts', icon: Megaphone, perm: ['whatsapp:broadcast'] },
     ],
@@ -27,7 +27,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'Students',
     items: [
-      { to: '/staff/students', label: 'Students', icon: GraduationCap, perm: ['students:read', 'students:read_batch'] },
+      { to: '/staff/students', label: 'Students', icon: GraduationCap, perm: ['students:read', 'students:read_batch', 'students:read_own'] },
       { to: '/staff/documents', label: 'Document verification', icon: FileCheck2, perm: ['documents:verify'] },
     ],
   },
@@ -60,22 +60,6 @@ const GROUPS: { title: string; items: Item[] }[] = [
   },
 ];
 
-export function useIdleLogout(minutes: number, onIdle: () => void) {
-  useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const reset = () => {
-      clearTimeout(t);
-      t = setTimeout(onIdle, minutes * 60_000);
-    };
-    const ev = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
-    ev.forEach((e) => window.addEventListener(e, reset, { passive: true }));
-    reset();
-    return () => {
-      clearTimeout(t);
-      ev.forEach((e) => window.removeEventListener(e, reset));
-    };
-  }, [minutes, onIdle]);
-}
 
 export function NotificationBell({ base }: { base: string }) {
   const [open, setOpen] = useState(false);
@@ -138,10 +122,6 @@ export default function StaffLayout() {
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
-  useIdleLogout(30, () => {
-    logout();
-    nav('/login', { state: { reason: 'idle' } });
-  });
 
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(...i.perm)) })).filter((g) => g.items.length);
   const sidebar = (
@@ -204,6 +184,7 @@ export default function StaffLayout() {
             {menu && (
               <div className="absolute right-0 z-50 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
                 <Link to="/change-password" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50"><KeyRound className="h-4 w-4" /> Change password</Link>
+                <Link to="/security" className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-slate-50"><KeyRound className="h-4 w-4" /> Security & sessions</Link>
                 <button className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50" onClick={async () => { await logout(); nav('/login'); }}><LogOut className="h-4 w-4" /> Sign out</button>
               </div>
             )}

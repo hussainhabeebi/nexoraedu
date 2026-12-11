@@ -1,7 +1,7 @@
 /** WhatsApp broadcast campaigns, approved templates and opt-outs (mounted under /whatsapp). */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { Prisma } from '@prisma/client';
+import type { Prisma } from '#prisma';
 import { prisma } from '../lib/prisma';
 import { ah, badRequest, notFound, paging } from '../lib/http';
 import { can } from '../lib/auth';
@@ -9,7 +9,8 @@ import { audit } from '../lib/audit';
 import { nextNumber } from '../lib/sequence';
 import { normalizePhone, toCsv } from '../lib/util';
 import { sendWhatsApp, inboxTemplates } from '../services/chatwoot';
-import { upload } from '../lib/upload';
+import { upload, verifyUploads } from '../lib/upload';
+import { atomic } from '../lib/db';
 import { audienceSchema, BROADCAST_VARIABLES, broadcastStats, launchBroadcast, loadMedia, mediaPublicUrl, renderFor, resolveAudience } from '../services/broadcast';
 import { LIBRARY_GROUPS, libraryParamCount, TEMPLATE_LIBRARY } from '../services/templateLibrary';
 
@@ -61,7 +62,7 @@ r.get('/broadcasts', B, ah(async (req, res) => {
   const { skip, take, page, pageSize } = paging(req.query);
   const where: Prisma.WaBroadcastWhereInput = {
     ...(req.query.status && { status: String(req.query.status) as any }),
-    ...(req.query.q && { OR: [{ name: { contains: String(req.query.q), mode: 'insensitive' } }, { code: { contains: String(req.query.q), mode: 'insensitive' } }] }),
+    ...(req.query.q && { OR: [{ name: { contains: String(req.query.q) } }, { code: { contains: String(req.query.q) } }] }),
   };
   const [items, total] = await Promise.all([prisma.waBroadcast.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }), prisma.waBroadcast.count({ where })]);
   const stats = await broadcastStats(items.map((b) => b.id));
@@ -79,7 +80,7 @@ r.post('/broadcasts', B, ah(async (req, res) => {
   const d = broadcastInput.parse(req.body);
   const code = await nextNumber('wa_broadcast', 'BC-{YY}-####');
   const b = await prisma.waBroadcast.create({ data: { ...d, code, audience: d.audience as any, createdById: req.user!.id, createdByName: req.user!.name } });
-  await audit(req, 'CREATE', 'wa_broadcast', b.id, null, { name: b.name });
+  await audit(prisma, req, 'CREATE', 'wa_broadcast', b.id, null, { name: b.name });
   res.status(201).json(b);
 }));
 
@@ -102,7 +103,7 @@ r.delete('/broadcasts/:id', B, ah(async (req, res) => {
   const b = await getBroadcast(req.params.id);
   if (b.status !== 'DRAFT') throw badRequest('Only drafts can be deleted. Cancel the broadcast instead.');
   await prisma.waBroadcast.delete({ where: { id: b.id } });
-  await audit(req, 'DELETE', 'wa_broadcast', b.id, { name: b.name });
+  await audit(prisma, req, 'DELETE', 'wa_broadcast', b.id, { name: b.name });
   res.json({ ok: true });
 }));
 
@@ -119,7 +120,7 @@ r.post('/broadcasts/:id/test', B, ah(async (req, res) => {
     phone: p, name: req.user!.name, content: `[TEST] ${content}`, files,
     template: b.messageType === 'TEMPLATE' && b.templateName ? { name: b.templateName, language: b.templateLanguage || 'en', category: b.templateCategory || 'MARKETING', params, media: b.mediaUrl ? { type: b.mediaType || 'IMAGE', url: b.mediaUrl } : null } : undefined,
   });
-  await audit(req, 'WHATSAPP_TEST', 'wa_broadcast', b.id, null, { phone: p });
+  await audit(prisma, req, 'WHATSAPP_TEST', 'wa_broadcast', b.id, null, { phone: p });
   res.json({ ok: true, ...out });
 }));
 
@@ -138,7 +139,7 @@ r.post('/broadcasts/:id/launch', B, ah(async (req, res) => {
     if (Object.keys(fill).length) await prisma.waBroadcast.update({ where: { id: b.id }, data: fill });
   }
   const out = await launchBroadcast(req, (await getBroadcast(b.id)), scheduledAt);
-  await audit(req, scheduledAt ? 'SCHEDULE' : 'LAUNCH', 'wa_broadcast', b.id, null, { recipients: out.recipients, scheduledAt });
+  await audit(prisma, req, scheduledAt ? 'SCHEDULE' : 'LAUNCH', 'wa_broadcast', b.id, null, { recipients: out.recipients, scheduledAt });
   res.json(out);
 }));
 
@@ -146,14 +147,14 @@ r.post('/broadcasts/:id/unschedule', B, ah(async (req, res) => {
   const n = await prisma.waBroadcast.updateMany({ where: { id: req.params.id, status: 'SCHEDULED' }, data: { status: 'DRAFT', scheduledAt: null } });
   if (!n.count) throw badRequest('Only scheduled broadcasts can be moved back to draft.');
   await prisma.waBroadcastRecipient.deleteMany({ where: { broadcastId: req.params.id } });
-  await audit(req, 'UNSCHEDULE', 'wa_broadcast', req.params.id);
+  await audit(prisma, req, 'UNSCHEDULE', 'wa_broadcast', req.params.id);
   res.json({ ok: true });
 }));
 
 r.post('/broadcasts/:id/pause', B, ah(async (req, res) => {
   const n = await prisma.waBroadcast.updateMany({ where: { id: req.params.id, status: { in: ['SENDING', 'SCHEDULED'] } }, data: { status: 'PAUSED', pausedReason: `Paused by ${req.user!.name}` } });
   if (!n.count) throw badRequest('Only sending or scheduled broadcasts can be paused.');
-  await audit(req, 'PAUSE', 'wa_broadcast', req.params.id);
+  await audit(prisma, req, 'PAUSE', 'wa_broadcast', req.params.id);
   res.json({ ok: true });
 }));
 
@@ -162,18 +163,18 @@ r.post('/broadcasts/:id/resume', B, ah(async (req, res) => {
   if (b.status !== 'PAUSED') throw badRequest('Only paused broadcasts can be resumed.');
   const future = b.scheduledAt && b.scheduledAt > new Date() && !b.startedAt;
   await prisma.waBroadcast.update({ where: { id: b.id }, data: future ? { status: 'SCHEDULED', pausedReason: null } : { status: 'SENDING', pausedReason: null, startedAt: b.startedAt ?? new Date() } });
-  await audit(req, 'RESUME', 'wa_broadcast', b.id);
+  await audit(prisma, req, 'RESUME', 'wa_broadcast', b.id);
   res.json({ ok: true });
 }));
 
 r.post('/broadcasts/:id/cancel', B, ah(async (req, res) => {
   const b = await getBroadcast(req.params.id);
   if (!['SCHEDULED', 'SENDING', 'PAUSED'].includes(b.status)) throw badRequest('This broadcast cannot be cancelled.');
-  await prisma.$transaction([
-    prisma.waBroadcast.update({ where: { id: b.id }, data: { status: 'CANCELLED', completedAt: new Date() } }),
-    prisma.waBroadcastRecipient.updateMany({ where: { broadcastId: b.id, status: 'QUEUED' }, data: { status: 'SKIPPED', error: 'Broadcast cancelled' } }),
-  ]);
-  await audit(req, 'CANCEL', 'wa_broadcast', b.id);
+  await atomic(async (tx) => {
+    await tx.waBroadcast.update({ where: { id: b.id }, data: { status: 'CANCELLED', completedAt: new Date() } });
+    await tx.waBroadcastRecipient.updateMany({ where: { broadcastId: b.id, status: 'QUEUED' }, data: { status: 'SKIPPED', error: 'Broadcast cancelled' } });
+    await audit(tx, req, 'CANCEL', 'wa_broadcast', b.id);
+  });
   res.json({ ok: true });
 }));
 
@@ -183,7 +184,7 @@ r.post('/broadcasts/:id/retry-failed', B, ah(async (req, res) => {
   const n = await prisma.waBroadcastRecipient.updateMany({ where: { broadcastId: b.id, status: 'FAILED' }, data: { status: 'QUEUED', error: null } });
   if (!n.count) throw badRequest('There are no failed messages to retry.');
   await prisma.waBroadcast.update({ where: { id: b.id }, data: { status: 'SENDING', completedAt: null, pausedReason: null } });
-  await audit(req, 'RETRY', 'wa_broadcast', b.id, null, { count: n.count });
+  await audit(prisma, req, 'RETRY', 'wa_broadcast', b.id, null, { count: n.count });
   res.json({ requeued: n.count });
 }));
 
@@ -207,7 +208,7 @@ const recipientWhere = (id: string, q: Record<string, unknown>): Prisma.WaBroadc
   return {
     broadcastId: id,
     ...byStatus,
-    ...(q.q ? { OR: [{ name: { contains: String(q.q), mode: 'insensitive' } }, { phone: { contains: String(q.q).replace(/\s/g, '') } }] } : {}),
+    ...(q.q ? { OR: [{ name: { contains: String(q.q) } }, { phone: { contains: String(q.q).replace(/\s/g, '') } }] } : {}),
   };
 };
 
@@ -230,12 +231,18 @@ r.get('/broadcasts/:id/export', B, ah(async (req, res) => {
   res.send(csv);
 }));
 
-/** Upload an image / PDF for a media broadcast. Returns a public URL WhatsApp can fetch. */
-r.post('/media', can('whatsapp:broadcast', 'settings:manage'), upload.single('file'), ah(async (req, res) => {
+/**
+ * Upload an image / PDF for a media broadcast. The file is stored in R2 and registered in wa_media: only
+ * registered broadcast media is served by the public URL WhatsApp downloads it from.
+ */
+r.post('/media', can('whatsapp:broadcast', 'settings:manage'), upload.single('file'), verifyUploads, ah(async (req, res) => {
   const f = req.file;
   if (!f) throw badRequest('Choose an image or PDF to upload.');
   const type = f.mimetype === 'application/pdf' ? 'DOCUMENT' : 'IMAGE';
-  await audit(req, 'UPLOAD', 'wa_media', f.filename, null, { size: f.size, type });
+  await atomic(async (tx) => {
+    await tx.waMedia.create({ data: { name: f.filename, contentType: f.mimetype, size: f.size, createdById: req.user!.id } });
+    await audit(tx, req, 'UPLOAD', 'wa_media', f.filename, null, { size: f.size, type });
+  });
   res.status(201).json({ url: mediaPublicUrl(f.filename), type, name: f.originalname, size: f.size });
 }));
 
@@ -264,7 +271,7 @@ r.post('/templates/library/:key/import', can('whatsapp:broadcast', 'settings:man
   const out = prev
     ? await prisma.waTemplate.update({ where: { id: prev.id }, data: { ...data, source: prev.source === 'SYNCED' ? 'SYNCED' : 'LIBRARY' } })
     : await prisma.waTemplate.create({ data: { ...data, name, language: d.language, status: d.status } });
-  await audit(req, 'IMPORT', 'wa_template', out.id, null, { key: t.key, name });
+  await audit(prisma, req, 'IMPORT', 'wa_template', out.id, null, { key: t.key, name });
   res.status(prev ? 200 : 201).json(out);
 }));
 
@@ -289,7 +296,7 @@ r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async
       created++;
     }
   }
-  await audit(req, 'SYNC', 'wa_template', null, null, { found: list.length, created, updated });
+  await audit(prisma, req, 'SYNC', 'wa_template', null, null, { found: list.length, created, updated });
   res.json({ found: list.length, created, updated });
 }));
 
@@ -313,7 +320,7 @@ const paramCount = (body: string) => {
 r.post('/templates', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const d = templateInput.parse(req.body);
   const t = await prisma.waTemplate.create({ data: { ...d, paramCount: paramCount(d.body), source: 'MANUAL' } });
-  await audit(req, 'CREATE', 'wa_template', t.id, null, { name: t.name });
+  await audit(prisma, req, 'CREATE', 'wa_template', t.id, null, { name: t.name });
   res.status(201).json(t);
 }));
 r.put('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
@@ -323,7 +330,7 @@ r.put('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(async (
 }));
 r.delete('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   await prisma.waTemplate.delete({ where: { id: req.params.id } });
-  await audit(req, 'DELETE', 'wa_template', req.params.id);
+  await audit(prisma, req, 'DELETE', 'wa_template', req.params.id);
   res.json({ ok: true });
 }));
 
@@ -332,7 +339,7 @@ r.delete('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(asyn
 r.get('/opt-outs', can('whatsapp:broadcast'), ah(async (req, res) => {
   const { skip, take, page, pageSize } = paging(req.query);
   const q = String(req.query.q || '').trim();
-  const where: Prisma.WaOptOutWhereInput = q ? { OR: [{ phone: { contains: q.replace(/\s/g, '') } }, { name: { contains: q, mode: 'insensitive' } }] } : {};
+  const where: Prisma.WaOptOutWhereInput = q ? { OR: [{ phone: { contains: q.replace(/\s/g, '') } }, { name: { contains: q } }] } : {};
   const [items, total] = await Promise.all([prisma.waOptOut.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }), prisma.waOptOut.count({ where })]);
   res.json({ items, total, page, pageSize });
 }));
@@ -340,13 +347,13 @@ r.post('/opt-outs', can('whatsapp:broadcast', 'whatsapp:send'), ah(async (req, r
   const d = z.object({ phone: z.string().min(7).max(20), name: z.string().max(120).optional().nullable(), reason: z.string().max(300).optional().nullable() }).parse(req.body);
   const phone = normalizePhone(d.phone);
   const o = await prisma.waOptOut.upsert({ where: { phone }, create: { phone, name: d.name, reason: d.reason || 'Added by staff', source: 'MANUAL', createdById: req.user!.id }, update: { reason: d.reason ?? undefined } });
-  await audit(req, 'OPT_OUT', 'whatsapp', phone, null, { reason: d.reason });
+  await audit(prisma, req, 'OPT_OUT', 'whatsapp', phone, null, { reason: d.reason });
   res.status(201).json(o);
 }));
 r.delete('/opt-outs/:phone', can('whatsapp:broadcast', 'whatsapp:send'), ah(async (req, res) => {
   const phone = normalizePhone(decodeURIComponent(req.params.phone));
   await prisma.waOptOut.deleteMany({ where: { phone } });
-  await audit(req, 'OPT_IN', 'whatsapp', phone);
+  await audit(prisma, req, 'OPT_IN', 'whatsapp', phone);
   res.json({ ok: true });
 }));
 

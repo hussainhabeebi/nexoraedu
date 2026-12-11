@@ -10,11 +10,57 @@ export const DEFAULT_SETTINGS = {
     address: 'Nexora Academy, Kerala, India',
     logoUrl: '',
     currency: 'INR',
+    /** IANA time zone for business dates (due dates, overdue days, reminders, receipts). Decision P6 pending. */
+    timeZone: 'Asia/Kolkata',
   },
   ids: { student: 'NXA-{YYYY}-#####', lead: 'LD-{YY}{MM}-#####', application: 'APP-{YYYY}-#####', invoice: 'INV-{YYYY}-######', receipt: 'RCP-{YYYY}-######', certificate: 'NXC-{YYYY}-#####' },
-  security: { sessionTimeoutMin: 30, passwordMinLength: 8, maxFailedLogins: 5, lockMinutes: 15 },
+  /**
+   * sessionTimeoutMin: sign out after this many idle minutes; 0 = never (owner decision 2026-11-11, default).
+   * mfaRequired: ask privileged roles for an authenticator code at every sign-in (and make them enrol one).
+   * Off by default (owner decision 2026-11-10); a Super Administrator can switch it on in Settings → Security.
+   */
+  security: { sessionTimeoutMin: 0, passwordMinLength: 10, maxFailedLogins: 5, lockMinutes: 15, activationHours: 72, mfaRequired: false },
   crm: { autoAssign: 'round_robin', inactivityDays: 3 },
-  finance: { discountApprovalLimit: 5000, reminderDaysBefore: [3, 1], reminderDaysAfter: [1, 7], monthlyTarget: 1000000 },
+  /**
+   * dueDayOfMonth: every NEW fee plan's installments fall due on this day of each month (academy zone), the first
+   *   one on the first such day on or after the plan's start date. null = legacy policy (admission/start day).
+   *   Existing plans keep their stored due dates.
+   * reminderDaysBefore: automatic reminders this many days before the due date (10th → 5th and 8th), plus the due day.
+   * overdueEveryDays: overdue reminders from the day after the due date (11th), then every N days until paid.
+   * remindGuardians: also remind the student's parents / guardians; reminderChannels: channels tried for each recipient.
+   * reminderMaxAttempts: delivery attempts per reminder (failed ones are retried with back-off).
+   * reminderDaysAfter: legacy setting, no longer used.
+   */
+  finance: {
+    discountApprovalLimit: 5000, monthlyTarget: 1000000, dueDayOfMonth: 10 as number | null,
+    reminderDaysBefore: [5, 2], reminderDaysAfter: [1, 7], overdueEveryDays: 7, overdueMaxDays: 120,
+    remindGuardians: true, reminderChannels: ['IN_APP', 'WHATSAPP', 'EMAIL'] as string[], reminderMaxAttempts: 3,
+  },
+  /**
+   * WhatsApp AI chatbot (Chatwoot inbox, Anthropic Claude). OFF by default; only Admins / Super Admins change it
+   * (Settings → WhatsApp AI Chatbot). The model and the safety rules are fixed in code (services/chatbot).
+   */
+  chatbot: {
+    enabled: false,
+    systemPrompt: `You are the WhatsApp assistant of Nexora Academy. You help people who enquire about our courses.
+
+- Be warm, polite and brief, like a helpful counsellor on WhatsApp.
+- Answer questions about courses, duration, fees, batches, eligibility and how to apply, using only the academy facts and knowledge you are given.
+- Gently find out the person's name, the course they are interested in, their qualification and their city, one question at a time, when it fits the conversation.
+- Encourage them to apply online or to visit or call the academy.`,
+    knowledge: '',
+    maxBotReplies: 8,
+    /** Cost safeguard: at most this many AI calls per day (academy calendar); then conversations go to staff. */
+    dailyAiLimit: 300,
+    /**
+     * Test mode (default ON): AI replies go only to testNumbers (normalised, max 5); every other enquiry is handled by
+     * staff exactly as when the bot is off. Going live (testMode false) needs an explicit confirmation in the admin page.
+     */
+    testMode: true,
+    testNumbers: [] as string[],
+    handoverKeywords: ['human', 'agent', 'counsellor', 'counselor', 'staff', 'call me', 'talk to someone', 'complaint', 'refund'] as string[],
+    handoverMessage: 'Thank you! I have passed your message to our counsellor, who will reply to you here shortly.',
+  },
   academics: { attendanceThreshold: 75, attendanceEditWindowHours: 24 },
   exams: { minAttendanceForExam: 0, requireFeesCleared: false, gradeScale: [
     { min: 90, grade: 'A+' }, { min: 80, grade: 'A' }, { min: 70, grade: 'B+' }, { min: 60, grade: 'B' }, { min: 50, grade: 'C' }, { min: 40, grade: 'D' }, { min: 0, grade: 'F' },

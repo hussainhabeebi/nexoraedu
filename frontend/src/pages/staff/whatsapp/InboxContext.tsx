@@ -39,7 +39,7 @@ export default function InboxContext({ convId, overview, onOpenConversation, onC
   useEffect(() => { setEditName(null); setLead(null); setFu(null); }, [convId]);
 
   const post = (path: string, body: any, ok?: string) => api(path, { body }).then(() => { if (ok) toast.success(ok); refresh(); }).catch((e) => toast.error(e.message));
-  const saveName = useMut(() => api(`/whatsapp/contacts/${c.contact.id}`, { method: 'PUT', body: { name: editName } }), { success: 'Contact updated', onSuccess: () => { setEditName(null); refresh(); } });
+  const saveName = useMut(() => api(`/whatsapp/conversations/${c.conversation.id}/contact`, { method: 'PUT', body: { name: editName } }), { success: 'Contact updated', onSuccess: () => { setEditName(null); refresh(); } });
   const createLead = useMut(() => api(`/whatsapp/conversations/${convId}/create-lead`, { body: lead }), { success: (l: any) => `Lead ${l.code} created`, onSuccess: () => { setLead(null); refresh(); } });
   const addFu = useMut(() => api(`/crm/leads/${c.lead.id}/follow-ups`, { body: { ...fu, dueAt: new Date(fu!.dueAt).toISOString() } }), { success: 'Follow-up scheduled', onSuccess: () => { setFu(null); refresh(); } });
   const optToggle = useMut(() => (c.optOut ? api(`/whatsapp/opt-outs/${encodeURIComponent(c.phone)}`, { method: 'DELETE' }) : api('/whatsapp/opt-outs', { body: { phone: c.phone, name: c.contact?.name ?? c.conversation.contact.name, reason: 'Marked from the inbox' } })), {
