@@ -4,6 +4,7 @@ import { getSettings } from '../lib/settings';
 import { money } from '../lib/util';
 import { notify, notifyRole, notifyUser } from '../services/notify';
 import { finalizeAttempt } from '../routes/portal';
+import { startBroadcastWorker } from '../services/broadcast';
 
 const DAY = 864e5;
 
@@ -77,6 +78,7 @@ export function startScheduler() {
   const safe = (name: string, fn: () => Promise<unknown>) => () => fn().catch((e) => console.error(`[job ${name}]`, e));
   setInterval(safe('crm', runCrmReminders), 5 * 60_000);
   setInterval(safe('exam', runExamSweeper), 60_000);
+  startBroadcastWorker();
   let lastDaily = '';
   setInterval(safe('daily', async () => {
     const now = new Date();

@@ -7,6 +7,7 @@ import { ah, HttpError } from '../lib/http';
 import { normalizePhone } from '../lib/util';
 import { getChatwootConfig } from '../services/chatwoot';
 import { notifyUser } from '../services/notify';
+import { onInboundMessage, onMessageStatus } from '../services/broadcast';
 import { createLead, findDuplicateLead } from './crm';
 import { recordPayment } from '../services/finance';
 
@@ -55,11 +56,16 @@ r.post('/chatwoot', ah(async (req, res) => {
       if (student) {
         await prisma.studentHistory.create({ data: { studentId: student.id, type: 'COMMUNICATION', message: `WhatsApp received: ${String(e.content ?? '').slice(0, 200)}` } });
       }
+      // Broadcast reply attribution + STOP / START opt-out keywords
+      const kw = await onInboundMessage(phone, String(e.content ?? ''), conversationId || null, sender.name ?? null);
+      if (kw.optedOut && lead) await prisma.leadActivity.create({ data: { leadId: lead.id, type: 'SYSTEM', content: 'Opted out of WhatsApp broadcasts (replied STOP)' } });
     } else if (e.event === 'message_updated' && e.id) {
       // Delivery/read status updates for messages we sent
       const status = String(e.status || '').toUpperCase();
-      if (['SENT', 'DELIVERED', 'READ', 'FAILED'].includes(status))
+      if (['SENT', 'DELIVERED', 'READ', 'FAILED'].includes(status)) {
         await prisma.notificationLog.updateMany({ where: { providerRef: { endsWith: `:${e.id}` } }, data: { status, error: e.content_attributes?.external_error ?? undefined } });
+        await onMessageStatus(Number(e.id), status, e.content_attributes?.external_error ?? null);
+      }
     }
     await prisma.integrationLog.create({ data: { name: 'chatwoot-webhook', method: 'POST', endpoint: String(e.event ?? 'unknown'), status: 200, durationMs: Date.now() - started } });
     res.json({ ok: true });

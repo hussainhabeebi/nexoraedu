@@ -12,7 +12,7 @@ export const PERMISSIONS = {
   'attendance:mark': 'Mark attendance', 'materials:manage': 'Materials & assignments',
   'exams:read': 'View exams', 'exams:manage': 'Question bank, exams, results',
   'reports:read': 'View & export reports', 'approvals:act': 'Act on approvals', 'audit:read': 'View audit logs',
-  'whatsapp:send': 'Send WhatsApp messages (Chatwoot)', 'notifications:manage': 'Manage notification templates',
+  'whatsapp:send': 'WhatsApp inbox: chat with contacts (Chatwoot)', 'whatsapp:broadcast': 'Create & send WhatsApp broadcast campaigns', 'notifications:manage': 'Manage notification templates',
 } as const;
 export type Permission = keyof typeof PERMISSIONS | '*' | 'portal:student';
 
@@ -24,18 +24,18 @@ export const DEFAULT_ROLES: { key: string; name: string; permissions: Permission
   },
   {
     key: 'admin', name: 'Administrator',
-    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send'],
+    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send', 'whatsapp:broadcast'],
   },
   {
     key: 'sales_manager', name: 'Sales Manager',
-    permissions: ['leads:read', 'leads:read_all', 'leads:create', 'leads:update', 'leads:delete', 'leads:assign', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send'],
+    permissions: ['leads:read', 'leads:read_all', 'leads:create', 'leads:update', 'leads:delete', 'leads:assign', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send', 'whatsapp:broadcast'],
   },
   { key: 'counselor', name: 'Counselor', permissions: ['leads:read', 'leads:create', 'leads:update', 'students:read', 'reports:read', 'whatsapp:send'] },
-  { key: 'finance_manager', name: 'Finance Manager', permissions: ['finance:read', 'finance:collect', 'finance:manage', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send'] },
+  { key: 'finance_manager', name: 'Finance Manager', permissions: ['finance:read', 'finance:collect', 'finance:manage', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send', 'whatsapp:broadcast'] },
   { key: 'finance_staff', name: 'Finance Staff', permissions: ['finance:read', 'finance:collect', 'students:read', 'reports:read', 'whatsapp:send'] },
   {
     key: 'academic_manager', name: 'Academic Manager',
-    permissions: ['academics:read', 'academics:manage', 'attendance:mark', 'materials:manage', 'students:read', 'exams:read', 'reports:read', 'approvals:act', 'whatsapp:send'],
+    permissions: ['academics:read', 'academics:manage', 'attendance:mark', 'materials:manage', 'students:read', 'exams:read', 'reports:read', 'approvals:act', 'whatsapp:send', 'whatsapp:broadcast'],
   },
   { key: 'faculty', name: 'Faculty', permissions: ['academics:read', 'attendance:mark', 'materials:manage', 'students:read_batch', 'exams:read', 'reports:read'] },
   { key: 'exam_officer', name: 'Examination Officer', permissions: ['exams:read', 'exams:manage', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send'] },
