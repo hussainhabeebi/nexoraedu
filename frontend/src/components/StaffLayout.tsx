@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
-  LogOut, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion,
+  LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/staff/follow-ups', label: 'Follow-ups', icon: PhoneCall, perm: ['leads:read'] },
       { to: '/staff/applications', label: 'Applications', icon: FileText, perm: ['leads:read', 'students:read'] },
       { to: '/staff/whatsapp', label: 'WhatsApp inbox', icon: MessageCircle, perm: ['whatsapp:send'] },
+      { to: '/staff/whatsapp/broadcasts', label: 'WhatsApp broadcasts', icon: Megaphone, perm: ['whatsapp:broadcast'] },
     ],
   },
   {
@@ -149,7 +150,7 @@ export default function StaffLayout() {
         <div key={g.title}>
           {g.title && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.title}</p>}
           {g.items.map((i) => (
-            <NavLink key={i.to} to={i.to} className={({ isActive }) => cx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition', isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
+            <NavLink key={i.to} to={i.to} end={i.to === '/staff/whatsapp'} className={({ isActive }) => cx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition', isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
               <i.icon className="h-4 w-4 shrink-0" /> {i.label}
             </NavLink>
           ))}
@@ -209,7 +210,8 @@ export default function StaffLayout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl animate-fade-in px-4 py-6 sm:px-6 lg:px-8">
+      {/* The WhatsApp inbox is a full-bleed workspace; every other page keeps the centred container. */}
+      <main className={cx('animate-fade-in px-4 py-6 sm:px-6 lg:px-8', loc.pathname.replace(/\/$/, '') === '/staff/whatsapp' ? 'max-w-none' : 'mx-auto max-w-7xl')}>
         <Outlet />
       </main>
     </div>

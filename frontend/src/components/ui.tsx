@@ -71,6 +71,7 @@ const STATUS_TONE: Record<string, string> = {
   ISSUED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', REVOKED: 'bg-rose-50 text-rose-700 ring-rose-200', EVALUATED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', IN_PROGRESS: 'bg-amber-50 text-amber-700 ring-amber-200',
   PRESENT: 'bg-emerald-50 text-emerald-700 ring-emerald-200', ABSENT: 'bg-rose-50 text-rose-700 ring-rose-200', LATE: 'bg-amber-50 text-amber-700 ring-amber-200', EXCUSED: 'bg-slate-100 text-slate-700 ring-slate-200',
   SENT: 'bg-emerald-50 text-emerald-700 ring-emerald-200', DELIVERED: 'bg-emerald-50 text-emerald-700 ring-emerald-200', READ: 'bg-sky-50 text-sky-700 ring-sky-200', FAILED: 'bg-rose-50 text-rose-700 ring-rose-200', SKIPPED: 'bg-slate-100 text-slate-500 ring-slate-200',
+  SENDING: 'bg-emerald-50 text-emerald-700 ring-emerald-200', PAUSED: 'bg-amber-50 text-amber-700 ring-amber-200', QUEUED: 'bg-slate-100 text-slate-600 ring-slate-200', REPLIED: 'bg-violet-50 text-violet-700 ring-violet-200',
   APPLIED_: '',
 };
 /** Status chip — text label always present (UI-22: never colour alone). */

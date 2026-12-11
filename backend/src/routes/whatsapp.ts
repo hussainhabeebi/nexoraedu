@@ -65,7 +65,9 @@ r.get('/overview', can('whatsapp:send'), ah(async (req, res) => {
     cw.listLabels().catch(() => []),
   ]);
   const me = agents.find((a: any) => a.email && a.email === req.user!.email.toLowerCase()) ?? null;
+  const c = await cw.getChatwootConfig();
   res.json({
+    chatwootUrl: `${c.baseUrl}/app/accounts/${c.accountId}/inbox/${c.inboxId}`,
     inbox: (inbox as any).error
       ? { connected: false, error: (inbox as any).error }
       : { connected: true, id: (inbox as any).id, name: (inbox as any).name, phone: (inbox as any).phone_number ?? null, channelType: (inbox as any).channel_type, provider: (inbox as any).provider ?? null },
@@ -179,7 +181,13 @@ const attach = multer({
   limits: { fileSize: 16 * 1024 * 1024, files: 5 },
   fileFilter: (_req, f, cb) => (WA_TYPES.test(f.mimetype) ? cb(null, true) : cb(badRequest(`"${f.originalname}" is not a file type WhatsApp accepts.`) as any)),
 });
-const templateSchema = z.object({ name: z.string().min(1), language: z.string().default('en'), category: z.string().default('UTILITY'), params: z.array(z.string()).default([]) });
+const templateSchema = z.object({
+  name: z.string().min(1),
+  language: z.string().default('en'),
+  category: z.string().default('UTILITY'),
+  params: z.array(z.string()).default([]),
+  media: z.object({ type: z.enum(['IMAGE', 'VIDEO', 'DOCUMENT']), url: z.string().url() }).nullable().optional(),
+});
 
 /** Compose: reply, private note, approved template, or attachments (multipart/form-data). */
 r.post('/conversations/:id/messages', can('whatsapp:send'), attach.array('attachments', 5), ah(async (req, res) => {

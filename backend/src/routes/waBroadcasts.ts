@@ -131,7 +131,11 @@ r.post('/broadcasts/:id/launch', B, ah(async (req, res) => {
     if (t && t.status !== 'APPROVED') throw badRequest(`Template "${t.name}" is ${t.status.toLowerCase()} — it must be approved by WhatsApp before broadcasting.`);
     if (t && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) && !b.mediaUrl && !t.headerMediaUrl)
       throw badRequest(`Template "${t.name}" has a ${t.headerType.toLowerCase()} header — add the media before launching.`);
-    if (t && !b.mediaUrl && t.headerMediaUrl) await prisma.waBroadcast.update({ where: { id: b.id }, data: { mediaUrl: t.headerMediaUrl, mediaType: t.headerType } });
+    const fill: Record<string, unknown> = {};
+    if (t && !b.mediaUrl && t.headerMediaUrl) Object.assign(fill, { mediaUrl: t.headerMediaUrl, mediaType: t.headerType });
+    // API clients may omit the body for template broadcasts — take it from the registry.
+    if (t && !b.content.trim()) Object.assign(fill, { content: t.body, templateCategory: b.templateCategory ?? t.category });
+    if (Object.keys(fill).length) await prisma.waBroadcast.update({ where: { id: b.id }, data: fill });
   }
   const out = await launchBroadcast(req, (await getBroadcast(b.id)), scheduledAt);
   await audit(req, scheduledAt ? 'SCHEDULE' : 'LAUNCH', 'wa_broadcast', b.id, null, { recipients: out.recipients, scheduledAt });

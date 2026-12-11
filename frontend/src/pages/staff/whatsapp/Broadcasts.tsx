@@ -1,0 +1,314 @@
+/** WhatsApp broadcasting hub: campaigns, education template library (vertical slides), templates, opt-outs. */
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  BookOpenCheck, CheckCheck, Copy, Eye, Inbox, Library, MessageSquareReply, Plus, Radio, RefreshCw, Search, Send, ShieldOff, Sparkles, Trash2, Upload, Users, XCircle,
+} from 'lucide-react';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { useGet, useMut } from '@/lib/hooks';
+import { ago, d, dt, num } from '@/lib/format';
+import { DataTable } from '@/components/DataTable';
+import { Badge, cx, Empty, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Textarea, useDebounced } from '@/components/ui';
+import { ActiveBroadcasts, fillPreview, MediaField, PhonePreview, pct, SAMPLE_VARS, StatusBar, VerticalSlides, WaText } from '@/components/wa/WaKit';
+
+type Tab = 'campaigns' | 'library' | 'templates' | 'optouts';
+
+export default function Broadcasts() {
+  const [sp, setSp] = useSearchParams();
+  const tab = (sp.get('tab') as Tab) || 'campaigns';
+  const ov = useGet<any>('/whatsapp/broadcasts/overview', { refetchInterval: 30_000 });
+  const o = ov.data;
+  return (
+    <div>
+      <PageHeader
+        title="WhatsApp broadcasts"
+        subtitle="Send personalised campaigns to leads, students and uploaded lists through your connected WhatsApp number."
+        actions={<>
+          <Link to="/staff/whatsapp" className="btn-secondary"><Inbox className="h-4 w-4" /> Inbox</Link>
+          <Link to="/staff/whatsapp/broadcasts/new" className="btn-primary"><Plus className="h-4 w-4" /> New broadcast</Link>
+        </>}
+      />
+      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Stat label="Messages sent · 30d" value={num(o?.sent ?? 0)} hint={`${num(o?.campaigns ?? 0)} ${o?.campaigns === 1 ? 'campaign' : 'campaigns'}`} icon={<Send className="h-5 w-5" />} />
+        <Stat label="Delivered" value={`${pct(o?.delivered ?? 0, o?.sent ?? 0)}%`} hint={`${num(o?.delivered ?? 0)} messages`} tone="green" icon={<CheckCheck className="h-5 w-5" />} />
+        <Stat label="Read rate" value={`${pct(o?.read ?? 0, o?.delivered ?? 0)}%`} hint={`${num(o?.read ?? 0)} read`} tone="sky" icon={<Eye className="h-5 w-5" />} />
+        <Stat label="Reply rate" value={`${pct(o?.replied ?? 0, o?.sent ?? 0)}%`} hint={`${num(o?.replied ?? 0)} replies`} tone="violet" icon={<MessageSquareReply className="h-5 w-5" />} />
+        <Stat label="Opted out" value={num(o?.optOuts ?? 0)} hint={`${num(o?.failed ?? 0)} failed · 30d`} tone="rose" icon={<ShieldOff className="h-5 w-5" />} />
+      </div>
+      <ActiveBroadcasts />
+      <Tabs<Tab>
+        value={tab}
+        onChange={(t) => setSp(t === 'campaigns' ? {} : { tab: t })}
+        tabs={[
+          { key: 'campaigns', label: <><Radio className="h-4 w-4" /> Campaigns</> },
+          { key: 'library', label: <><Library className="h-4 w-4" /> Education template library</> },
+          { key: 'templates', label: <><BookOpenCheck className="h-4 w-4" /> My templates</> },
+          { key: 'optouts', label: <><ShieldOff className="h-4 w-4" /> Opt-outs</> },
+        ]}
+      />
+      {tab === 'campaigns' && <Campaigns />}
+      {tab === 'library' && <TemplateLibrary />}
+      {tab === 'templates' && <MyTemplates />}
+      {tab === 'optouts' && <OptOuts />}
+    </div>
+  );
+}
+
+// ───────────── Campaigns ─────────────
+
+const STATUSES = ['', 'DRAFT', 'SCHEDULED', 'SENDING', 'PAUSED', 'COMPLETED', 'CANCELLED'];
+
+function Campaigns() {
+  const nav = useNavigate();
+  const [status, setStatus] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const dq = useDebounced(q, 300);
+  const list = useGet<any>(`/whatsapp/broadcasts?page=${page}&pageSize=20${status ? `&status=${status}` : ''}${dq ? `&q=${encodeURIComponent(dq)}` : ''}`, {
+    refetchInterval: (query: any) => (query.state.data?.items?.some((b: any) => ['SENDING', 'SCHEDULED'].includes(b.status)) ? 5000 : false),
+  });
+  const dup = useMut((id: string) => api(`/whatsapp/broadcasts/${id}/duplicate`, { body: {} }), { success: 'Copied as a new draft', invalidate: ['/whatsapp/broadcasts'], onSuccess: (b: any) => nav(`/staff/whatsapp/broadcasts/${b.id}/edit`) });
+  const del = useMut((id: string) => api(`/whatsapp/broadcasts/${id}`, { method: 'DELETE' }), { success: 'Draft deleted', invalidate: ['/whatsapp/broadcasts'] });
+
+  return (
+    <DataTable
+      rows={list.data?.items ?? []}
+      loading={list.isLoading}
+      total={list.data?.total}
+      page={page}
+      onPage={setPage}
+      onRowClick={(b: any) => nav(b.status === 'DRAFT' ? `/staff/whatsapp/broadcasts/${b.id}/edit` : `/staff/whatsapp/broadcasts/${b.id}`)}
+      toolbar={
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-64"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className="input pl-9" placeholder="Search campaigns" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+          <div className="flex flex-wrap gap-1">
+            {STATUSES.map((s) => <button key={s} className={cx('chip ring-1 ring-inset', status === s ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50')} onClick={() => { setStatus(s); setPage(1); }}>{s ? s[0] + s.slice(1).toLowerCase() : 'All'}</button>)}
+          </div>
+        </div>
+      }
+      empty={<Empty icon={<Radio className="h-6 w-6" />} title="No broadcasts yet" hint="Create your first campaign, or start from a ready-made education template." action={<div className="flex gap-2"><Link className="btn-primary" to="/staff/whatsapp/broadcasts/new">New broadcast</Link><Link className="btn-secondary" to="/staff/whatsapp/broadcasts?tab=library">Browse templates</Link></div>} />}
+      columns={[
+        {
+          key: 'name', header: 'Campaign', cell: (b: any) => (
+            <div className="min-w-[220px]">
+              <p className="font-medium text-slate-900">{b.name}</p>
+              <p className="text-xs text-slate-500">{b.code} · {b.messageType === 'TEMPLATE' ? <>Template <span className="font-mono">{b.templateName}</span></> : 'Free text'}{b.mediaUrl && ' · with media'}</p>
+            </div>
+          ),
+        },
+        { key: 'status', header: 'Status', cell: (b: any) => <div><Badge status={b.status} />{b.pausedReason && <p className="mt-1 max-w-[180px] truncate text-[11px] text-amber-700" title={b.pausedReason}>{b.pausedReason}</p>}</div> },
+        {
+          key: 'progress', header: 'Delivery', className: 'min-w-[240px]', cell: (b: any) => (
+            <div>
+              <StatusBar s={b.stats} height="h-2" />
+              <p className="mt-1 text-[11px] text-slate-500">
+                {b.stats.total ? <>{num(b.stats.total)} recipients · <b className="text-emerald-700">{pct(b.stats.delivered, b.stats.sent)}%</b> delivered · <b className="text-sky-700">{pct(b.stats.read, b.stats.delivered)}%</b> read · <b className="text-violet-700">{num(b.stats.replied)}</b> replies{b.stats.failed > 0 && <> · <b className="text-rose-700">{num(b.stats.failed)}</b> failed</>}</> : 'Audience is resolved at launch'}
+              </p>
+            </div>
+          ),
+        },
+        { key: 'when', header: 'When', cell: (b: any) => <span className="text-xs text-slate-600">{b.status === 'SCHEDULED' ? <>Scheduled<br />{dt(b.scheduledAt)}</> : b.startedAt ? <>Started<br />{dt(b.startedAt)}</> : <>Created<br />{ago(b.createdAt)}</>}</span> },
+        { key: 'by', header: 'Created by', cell: (b: any) => <span className="text-xs">{b.createdByName}</span> },
+        {
+          key: 'actions', header: '', cell: (b: any) => (
+            <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+              <button className="btn-ghost btn-sm" title="Duplicate" onClick={() => dup.mutate(b.id)}><Copy className="h-4 w-4" /></button>
+              {b.status === 'DRAFT' && <button className="btn-ghost btn-sm text-rose-600" title="Delete draft" onClick={() => confirm(`Delete draft "${b.name}"?`) && del.mutate(b.id)}><Trash2 className="h-4 w-4" /></button>}
+            </div>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+// ───────────── Education template library (vertical slides) ─────────────
+
+function TemplateLibrary() {
+  const nav = useNavigate();
+  const { can } = useAuth();
+  const lib = useGet<{ groups: string[]; items: any[] }>('/whatsapp/templates/library');
+  const [group, setGroup] = useState('');
+  const [view, setView] = useState<'slides' | 'grid'>('slides');
+  const imp = useMut(({ key, status }: { key: string; status: string }) => api(`/whatsapp/templates/library/${key}/import`, { body: { status } }), {
+    success: (t: any) => (t.status === 'APPROVED' ? `"${t.name}" is ready to broadcast` : `"${t.name}" added — submit it in WhatsApp Manager for approval`),
+    invalidate: ['/whatsapp/templates'],
+  });
+  const items = useMemo(() => (lib.data?.items ?? []).filter((t) => !group || t.group === group), [lib.data, group]);
+  if (lib.isLoading) return <Spinner className="mx-auto my-10" />;
+
+  const useIt = (t: any, mode: 'TEMPLATE' | 'TEXT') => nav(`/staff/whatsapp/broadcasts/new?library=${t.key}&mode=${mode}`);
+  const actions = (t: any, dark: boolean) => (
+    <div className={cx('flex w-full flex-col gap-2', dark ? 'max-w-[260px]' : 'mt-3')}>
+      {t.imported ? (
+        <span className={cx('chip justify-center', t.imported.status === 'APPROVED' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-200', !dark && (t.imported.status === 'APPROVED' ? '!text-emerald-700' : '!text-amber-700'))}>
+          {t.imported.status === 'APPROVED' ? '✓ Approved & in My templates' : `In My templates · ${t.imported.status.toLowerCase()}`}
+        </span>
+      ) : can('whatsapp:broadcast') && (
+        <button className={dark ? 'btn bg-white text-slate-900 hover:bg-slate-100' : 'btn-secondary btn-sm'} disabled={imp.isPending} onClick={() => imp.mutate({ key: t.key, status: 'DRAFT' })}>
+          <Upload className="h-4 w-4" /> Add to My templates
+        </button>
+      )}
+      <button className={dark ? 'btn bg-emerald-500 text-white hover:bg-emerald-600' : 'btn-success btn-sm'} onClick={() => useIt(t, t.imported?.status === 'APPROVED' ? 'TEMPLATE' : 'TEXT')}>
+        <Send className="h-4 w-4" /> {t.imported?.status === 'APPROVED' ? 'Broadcast this template' : 'Use as free-text message'}
+      </button>
+      {dark && <p className="text-center text-[11px] leading-snug text-white/50">{t.category} · {t.headerType !== 'NONE' ? `${t.headerType.toLowerCase()} header · ` : ''}{t.paramCount} variable{t.paramCount === 1 ? '' : 's'}</p>}
+    </div>
+  );
+  const msg = (t: any) => ({ headerType: t.headerType, header: t.header, body: fillPreview(t.body, t.params, SAMPLE_VARS), footer: t.footer, buttons: t.buttons });
+
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {['', ...(lib.data?.groups ?? [])].map((g) => (
+            <button key={g} onClick={() => setGroup(g)} className={cx('chip ring-1 ring-inset', group === g ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50')}>
+              {g || 'All'} <span className="opacity-70">{g ? lib.data!.items.filter((t) => t.group === g).length : lib.data?.items.length}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-sm">
+          {(['slides', 'grid'] as const).map((v) => <button key={v} className={cx('rounded-md px-3 py-1 font-medium', view === v ? 'bg-slate-900 text-white' : 'text-slate-600')} onClick={() => setView(v)}>{v === 'slides' ? 'Vertical slides' : 'Grid'}</button>)}
+        </div>
+      </div>
+      <div className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          Templates are pre-written for academies, in WhatsApp’s format. <b>Add to My templates</b>, then create the same name in <b>WhatsApp Manager</b> (or Chatwoot) for Meta approval. Once approved, <b>Sync from WhatsApp</b> under My templates marks it ready for broadcasts to anyone.
+          You can also use any template right away as a free-text message, which only reaches contacts who messaged you in the last 24 hours.
+        </p>
+      </div>
+      {view === 'slides' ? (
+        <VerticalSlides
+          key={group}
+          slides={items.map((t) => ({
+            key: t.key, title: t.title, kicker: `${t.group} · ${t.category.toLowerCase()}`, description: t.useCase, theme: t.theme, message: msg(t),
+            badges: <><span className="chip bg-white/10 text-white/80 font-mono">{t.name}</span>{t.headerType !== 'NONE' && <span className="chip bg-white/10 text-white/80">{t.headerType.toLowerCase()} header</span>}</>,
+            actions: actions(t, true),
+          }))}
+        />
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map((t) => (
+            <div key={t.key} className="card flex flex-col overflow-hidden">
+              <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${t.theme.from}, ${t.theme.to})` }} />
+              <div className="flex flex-1 flex-col p-4">
+                <div className="flex items-start justify-between gap-2"><div><p className="text-xs text-slate-500">{t.group}</p><p className="font-semibold">{t.theme.emoji} {t.title}</p></div><Badge status={t.category === 'UTILITY' ? 'VERIFIED' : 'SCHEDULED'}>{t.category.toLowerCase()}</Badge></div>
+                <p className="mt-1 text-xs text-slate-500">{t.useCase}</p>
+                <div className="mt-3 flex-1 rounded-lg bg-[#efeae2] p-3 text-sm"><div className="rounded-lg bg-white p-2.5 shadow-sm"><WaText text={msg(t).body} /></div></div>
+                {actions(t, false)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───────────── My templates ─────────────
+
+const EMPTY_TPL = { name: '', language: 'en', category: 'MARKETING', headerType: 'NONE', header: '', headerMediaUrl: '', body: '', footer: '', status: 'APPROVED', isActive: true };
+
+function MyTemplates() {
+  const { can } = useAuth();
+  const list = useGet<{ items: any[] }>('/whatsapp/templates?all=1');
+  const [edit, setEdit] = useState<any>(null);
+  const [preview, setPreview] = useState<any>(null);
+  const sync = useMut(() => api('/whatsapp/templates/sync', { body: {} }), { success: (r: any) => `Found ${r.found} template(s) on WhatsApp · ${r.created} new, ${r.updated} updated`, invalidate: ['/whatsapp/templates'] });
+  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, source: undefined, buttons: undefined, libraryKey: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
+  const del = useMut((id: string) => api(`/whatsapp/templates/${id}`, { method: 'DELETE' }), { success: 'Template removed', invalidate: ['/whatsapp/templates'] });
+  const manage = can('whatsapp:broadcast') || can('settings:manage');
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap justify-end gap-2">
+        {manage && <button className="btn-secondary" onClick={() => sync.mutate(undefined)} disabled={sync.isPending}><RefreshCw className={cx('h-4 w-4', sync.isPending && 'animate-spin')} /> Sync from WhatsApp</button>}
+        {manage && <button className="btn-primary" onClick={() => setEdit({ ...EMPTY_TPL })}><Plus className="h-4 w-4" /> Add template</button>}
+      </div>
+      <DataTable
+        rows={list.data?.items ?? []}
+        loading={list.isLoading}
+        onRowClick={setPreview}
+        empty={<Empty icon={<BookOpenCheck className="h-6 w-6" />} title="No templates yet" hint="Sync the approved templates from your WhatsApp inbox, or add some from the education library." />}
+        columns={[
+          { key: 'name', header: 'Template', cell: (t: any) => <div><p className="font-mono text-sm font-medium">{t.name}</p><p className="text-xs text-slate-500">{t.language} · {t.category.toLowerCase()}{t.headerType !== 'NONE' && ` · ${t.headerType.toLowerCase()} header`}</p></div> },
+          { key: 'body', header: 'Body', cell: (t: any) => <p className="max-w-md truncate text-xs text-slate-600">{t.body}</p> },
+          { key: 'params', header: 'Variables', cell: (t: any) => <span className="text-xs">{t.paramCount}</span> },
+          { key: 'status', header: 'Status', cell: (t: any) => <Badge status={t.status === 'APPROVED' ? 'APPROVED' : t.status === 'REJECTED' ? 'REJECTED' : 'PENDING'}>{t.status.toLowerCase()}</Badge> },
+          { key: 'source', header: 'Source', cell: (t: any) => <span className="chip bg-slate-100 text-slate-600">{t.source === 'SYNCED' ? 'WhatsApp' : t.source === 'LIBRARY' ? 'Library' : 'Manual'}</span> },
+          {
+            key: 'a', header: '', cell: (t: any) => manage && (
+              <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                <button className="btn-ghost btn-sm" onClick={() => setEdit({ ...t, header: t.header ?? '', footer: t.footer ?? '', headerMediaUrl: t.headerMediaUrl ?? '' })}>Edit</button>
+                <button className="btn-ghost btn-sm text-rose-600" onClick={() => confirm(`Remove "${t.name}" from Nexora? (It stays in WhatsApp.)`) && del.mutate(t.id)}><Trash2 className="h-4 w-4" /></button>
+              </div>
+            ),
+          },
+        ]}
+      />
+      <Modal open={!!preview} onClose={() => setPreview(null)} title={<span className="font-mono">{preview?.name}</span>} size="sm">
+        {preview && <PhonePreview m={{ headerType: preview.headerType, header: preview.header, mediaUrl: preview.headerMediaUrl, body: preview.body, footer: preview.footer, buttons: preview.buttons }} />}
+      </Modal>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit template' : 'Add template'} size="xl" footer={<><button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button><button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate(edit)}>Save</button></>}>
+        {edit && (
+          <div className="grid gap-6 md:grid-cols-[1fr_280px]">
+            <div className="space-y-4">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message.</p>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Input label="Template name" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} className="sm:col-span-2" />
+                <Input label="Language" value={edit.language} onChange={(e) => setEdit({ ...edit, language: e.target.value })} hint="en, en_US, hi, ml…" />
+                <Select label="Category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} options={['MARKETING', 'UTILITY', 'AUTHENTICATION'].map((v) => ({ value: v, label: v.toLowerCase() }))} />
+                <Select label="Header" value={edit.headerType} onChange={(e) => setEdit({ ...edit, headerType: e.target.value })} options={['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].map((v) => ({ value: v, label: v === 'NONE' ? 'No header' : v.toLowerCase() }))} />
+                <Select label="Approval status" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} options={['APPROVED', 'PENDING', 'DRAFT', 'REJECTED'].map((v) => ({ value: v, label: v.toLowerCase() }))} />
+              </div>
+              {edit.headerType === 'TEXT' && <Input label="Header text" maxLength={60} value={edit.header} onChange={(e) => setEdit({ ...edit, header: e.target.value })} />}
+              {['IMAGE', 'VIDEO', 'DOCUMENT'].includes(edit.headerType) && <MediaField type={edit.headerType} value={edit.headerMediaUrl} onChange={(url) => setEdit({ ...edit, headerMediaUrl: url })} label="Default header media" hint="Used when a broadcast doesn't set its own." />}
+              <Textarea label="Body" required rows={6} maxLength={1024} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} hint="Use {{1}}, {{2}}… for variables. WhatsApp formatting: *bold* _italic_ ~strike~" />
+              <Input label="Footer" maxLength={60} value={edit.footer} onChange={(e) => setEdit({ ...edit, footer: e.target.value })} />
+            </div>
+            <PhonePreview m={{ headerType: edit.headerType, header: edit.header, mediaUrl: edit.headerMediaUrl, body: edit.body || 'Your message…', footer: edit.footer }} />
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+// ───────────── Opt-outs ─────────────
+
+function OptOuts() {
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const dq = useDebounced(q, 300);
+  const list = useGet<any>(`/whatsapp/opt-outs?page=${page}${dq ? `&q=${encodeURIComponent(dq)}` : ''}`);
+  const [add, setAdd] = useState<{ phone: string; name: string; reason: string } | null>(null);
+  const create = useMut(() => api('/whatsapp/opt-outs', { body: add }), { success: 'Number opted out', invalidate: ['/whatsapp/opt-outs', '/whatsapp/broadcasts/overview'], onSuccess: () => setAdd(null) });
+  const remove = useMut((phone: string) => api(`/whatsapp/opt-outs/${encodeURIComponent(phone)}`, { method: 'DELETE' }), { success: 'Number can receive broadcasts again', invalidate: ['/whatsapp/opt-outs', '/whatsapp/broadcasts/overview'] });
+  return (
+    <div>
+      <p className="mb-3 text-sm text-slate-600">These numbers are skipped by every broadcast. Contacts are added automatically when they reply <b>STOP</b> and removed when they reply <b>START</b>. 1:1 chats in the inbox are not affected.</p>
+      <DataTable
+        rows={(list.data?.items ?? []).map((x: any) => ({ ...x, id: x.phone }))}
+        loading={list.isLoading}
+        total={list.data?.total}
+        page={page}
+        onPage={setPage}
+        toolbar={<div className="flex flex-wrap gap-2"><div className="relative w-64"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className="input pl-9" placeholder="Search number or name" value={q} onChange={(e) => setQ(e.target.value)} /></div><button className="btn-secondary" onClick={() => setAdd({ phone: '', name: '', reason: '' })}><Plus className="h-4 w-4" /> Add number</button></div>}
+        empty={<Empty icon={<Users className="h-6 w-6" />} title="No opt-outs" hint="Nobody has unsubscribed from your broadcasts." />}
+        columns={[
+          { key: 'phone', header: 'Phone', cell: (o: any) => <span className="font-mono text-sm">{o.phone}</span> },
+          { key: 'name', header: 'Name', cell: (o: any) => o.name ?? '—' },
+          { key: 'source', header: 'How', cell: (o: any) => <span className="chip bg-slate-100 text-slate-600">{o.source === 'KEYWORD' ? 'Replied STOP' : 'Added by staff'}</span> },
+          { key: 'reason', header: 'Reason', cell: (o: any) => <span className="text-xs text-slate-600">{o.reason ?? '—'}</span> },
+          { key: 'at', header: 'Since', cell: (o: any) => d(o.createdAt) },
+          { key: 'a', header: '', cell: (o: any) => <button className="btn-ghost btn-sm" onClick={() => confirm(`Allow broadcasts to ${o.phone} again?`) && remove.mutate(o.phone)}><XCircle className="h-4 w-4" /> Remove</button> },
+        ]}
+      />
+      <Modal open={!!add} onClose={() => setAdd(null)} title="Opt a number out" size="sm" footer={<><button className="btn-secondary" onClick={() => setAdd(null)}>Cancel</button><button className="btn-primary" disabled={!add?.phone || create.isPending} onClick={() => create.mutate(undefined)}>Opt out</button></>}>
+        {add && <div className="space-y-3"><Input label="Phone" required value={add.phone} onChange={(e) => setAdd({ ...add, phone: e.target.value })} /><Input label="Name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} /><Input label="Reason" value={add.reason} onChange={(e) => setAdd({ ...add, reason: e.target.value })} /></div>}
+      </Modal>
+    </div>
+  );
+}

@@ -44,7 +44,10 @@ const QuestionBank = L(() => import('./pages/staff/QuestionBank'));
 const Evaluation = L(() => import('./pages/staff/Evaluation'));
 const Certificates = L(() => import('./pages/staff/Certificates'));
 const Approvals = L(() => import('./pages/staff/Approvals'));
-const WhatsApp = L(() => import('./pages/staff/WhatsApp'));
+const WaInbox = L(() => import('./pages/staff/whatsapp/Inbox'));
+const WaBroadcasts = L(() => import('./pages/staff/whatsapp/Broadcasts'));
+const WaBroadcastEditor = L(() => import('./pages/staff/whatsapp/BroadcastEditor'));
+const WaBroadcastDetail = L(() => import('./pages/staff/whatsapp/BroadcastDetail'));
 const Reports = L(() => import('./pages/staff/Reports'));
 const Users = L(() => import('./pages/staff/Users'));
 const Settings = L(() => import('./pages/staff/Settings'));
@@ -118,7 +121,11 @@ export default function App() {
           <Route path="certificates" element={P(['exams:read'], <Certificates />)} />
           <Route path="approvals" element={<Approvals />} />
           <Route path="approvals/:id" element={<Approvals />} />
-          <Route path="whatsapp" element={P(['whatsapp:send'], <WhatsApp />)} />
+          <Route path="whatsapp" element={P(['whatsapp:send'], <WaInbox />)} />
+          <Route path="whatsapp/broadcasts" element={P(['whatsapp:broadcast'], <WaBroadcasts />)} />
+          <Route path="whatsapp/broadcasts/new" element={P(['whatsapp:broadcast'], <WaBroadcastEditor />)} />
+          <Route path="whatsapp/broadcasts/:id" element={P(['whatsapp:broadcast'], <WaBroadcastDetail />)} />
+          <Route path="whatsapp/broadcasts/:id/edit" element={P(['whatsapp:broadcast'], <WaBroadcastEditor />)} />
           <Route path="reports" element={P(['reports:read'], <Reports />)} />
           <Route path="users" element={P(['users:read'], <Users />)} />
           <Route path="settings/*" element={P(['settings:manage', 'masters:manage', 'notifications:manage'], <Settings />)} />
