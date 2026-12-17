@@ -43,6 +43,12 @@ const CheckIn = L(() => import('./pages/staff/CheckIn'));
 const AttendanceReport = L(() => import('./pages/staff/AttendanceReport'));
 const LessonPlans = L(() => import('./pages/staff/LessonPlans'));
 const DailyUpdate = L(() => import('./pages/staff/DailyUpdate'));
+const Practicals = L(() => import('./pages/staff/Practicals'));
+const Assignments = L(() => import('./pages/staff/Assignments'));
+const Recordings = L(() => import('./pages/staff/Recordings'));
+const Remarks = L(() => import('./pages/staff/Remarks'));
+const InternalMarks = L(() => import('./pages/staff/InternalMarks'));
+const TeachingReport = L(() => import('./pages/staff/TeachingReport'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -134,6 +140,12 @@ export default function App() {
           <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
           <Route path="lesson-plans" element={P(['academics:read', 'attendance:mark'], <LessonPlans />)} />
           <Route path="daily-update" element={P(['academics:read', 'attendance:mark', 'academics:manage'], <DailyUpdate />)} />
+          <Route path="practicals" element={P(['academics:read', 'attendance:mark'], <Practicals />)} />
+          <Route path="assignments" element={P(['academics:read', 'materials:manage'], <Assignments />)} />
+          <Route path="recordings" element={P(['academics:read', 'attendance:mark'], <Recordings />)} />
+          <Route path="remarks" element={P(['attendance:mark', 'academics:manage'], <Remarks />)} />
+          <Route path="internal-marks" element={P(['academics:read', 'attendance:mark'], <InternalMarks />)} />
+          <Route path="teaching-report" element={P(['academics:read'], <TeachingReport />)} />
           <Route path="attendance/:sessionId" element={P(['attendance:mark'], <Attendance />)} />
           <Route path="exams" element={P(['exams:read'], <Exams />)} />
           <Route path="exams/:id" element={P(['exams:read'], <ExamDetail />)} />

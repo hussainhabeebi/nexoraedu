@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { useGet } from '@/lib/hooks';
 import { ago, d, dt, inr, label, num, t } from '@/lib/format';
 import { Badge, Card, Empty, PageHeader, PageLoader, Progress, Stat } from '@/components/ui';
+import TeacherWork from '@/components/TeacherWork';
 
 const COLORS = ['#4f46e5', '#c026d3', '#0ea5e9', '#10b981', '#f59e0b', '#f43f5e', '#64748b', '#8b5cf6', '#14b8a6'];
 const PIPE = ['NEW', 'CONTACTED', 'INTERESTED', 'COUNSELLED', 'APPLICATION', 'ADMITTED'];
@@ -208,6 +209,7 @@ export default function Dashboard() {
           <Stat label="Submissions to grade" value={fac.submissionsToGrade} icon={<ClipboardCheck className="h-5 w-5" />} tone="violet" />
         </section>
       )}
+      {fac && <TeacherWork />}
 
       {ex && (
         <section className="grid gap-4 lg:grid-cols-3">

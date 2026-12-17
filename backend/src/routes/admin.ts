@@ -356,6 +356,11 @@ r.put('/settings/:key', can('settings:manage'), ah(async (req, res) => {
   const value: any = { ...before, ...z.record(z.string(), z.any()).parse(req.body) };
   if (key === 'academy' && value.timeZone !== undefined && !isValidTimeZone(String(value.timeZone))) throw badRequest('Unknown time zone. Use an IANA name such as Asia/Kolkata.');
   // Changing the zone affects NEW fee plans only; existing plans keep their stored due dates and recorded zone.
+  if (key === 'academics') {
+    // Turning on AI that reads student data is recorded as the outcome of the data-privacy review (client document §8).
+    value.aiStudentDataEnabled = value.aiStudentDataEnabled === true;
+    if (value.aiStudentDataEnabled !== !!(before as any).aiStudentDataEnabled && !req.user!.roles.includes('super_admin')) throw forbidden('Only a Super Administrator can change AI use of student data.');
+  }
   if (key === 'finance') {
     const fin = z.object({
       dueDayOfMonth: z.number().int().min(1).max(28).nullable(),

@@ -43,12 +43,13 @@ const ACD_F: Role[] = ['sa', 'acad', 'fac'];
 const COURSE_W: Role[] = ['sa', 'admin', 'acad']; // ADM-08 (Admin) + ACD-01 (Academic Manager)
 const EXM_R: Role[] = ['sa', 'mgmt', 'admin', 'acad', 'fac', 'exam'];
 const EXM_M: Role[] = ['sa', 'exam'];
-const APPROVERS: Role[] = ['sa', 'mgmt', 'sales', 'finmgr', 'acad', 'exam'];
+const APPROVERS: Role[] = ['sa', 'mgmt', 'admin', 'sales', 'finmgr', 'acad', 'exam']; // Admin: internal marks (Faculty step 6)
 const WA: Role[] = ['sa', 'admin', 'sales', 'couns', 'finmgr', 'finstaff', 'acad', 'exam'];
 const STUDENT: Role[] = ['student'];
 const CHATBOT: Role[] = ['sa', 'admin'];
 const CHECKIN_M: Role[] = ['sa', 'admin', 'acad'];
 const TEACH_ALL: Role[] = ['sa', 'mgmt', 'admin', 'acad']; // every teacher's daily updates: not faculty (own only)
+const REMARKS_R: Role[] = ['sa', 'admin', 'couns', 'acad', 'fac']; // counsellor read-only (client document, Faculty roles)
 // WhatsApp broadcasts (whatsapp:broadcast): campaign roles; templates + media editable by them and Super Admin.
 const WA_B: Role[] = ['sa', 'admin', 'sales', 'finmgr', 'acad'];
 const PARENT: Role[] = ['sa', 'parent']; // Super Admin oversight: sees no children unless linked
@@ -150,6 +151,15 @@ const MATRIX: Record<string, Exp> = {
   'GET /checkin/points': CHECKIN_M, 'POST /checkin/points': CHECKIN_M, 'PATCH /checkin/points/:id': CHECKIN_M, 'GET /checkin/report': CHECKIN_M,
   'GET /teaching/lesson-plans': ACD_R, 'POST /teaching/lesson-plans': ACD_F, 'PATCH /teaching/lesson-plans/:id': ACD_F, 'DELETE /teaching/lesson-plans/:id': ACD_F, 'POST /teaching/lesson-plans/draft': ACD_F, 'GET /teaching/options': ACD_R,
   'GET /teaching/daily-updates/prefill': ACD_F, 'PUT /teaching/daily-updates/:date': ACD_F, 'GET /teaching/daily-updates/mine': ACD_F, 'GET /teaching/daily-updates': TEACH_ALL,
+  'GET /classwork/roster': ACD_R, 'GET /classwork/practicals': ACD_R, 'POST /classwork/practicals': ACD_F, 'PATCH /classwork/practicals/:id': ACD_F, 'DELETE /classwork/practicals/:id': ACD_F, 'POST /classwork/practicals/suggest': ACD_F,
+  'GET /classwork/practicals/:id/records': ACD_R, 'PUT /classwork/practicals/:id/records': ACD_F,
+  'POST /classwork/assignments/draft': ACD_F, 'GET /classwork/assignments/:id/tracker': ACD_R, 'GET /classwork/assignments/flags': ACD_R,
+  'GET /classwork/recordings': ACD_R, 'POST /classwork/recordings': ACD_F, 'DELETE /classwork/recordings/:id': ACD_F, 'POST /classwork/recordings/summarize': ACD_F,
+  'GET /classwork/activities': ACD_R, 'POST /classwork/activities': ACD_F, 'DELETE /classwork/activities/:id': ACD_F, 'POST /classwork/activities/suggest': ACD_F,
+  'GET /classwork/remarks': REMARKS_R, 'POST /classwork/remarks': ACD_F, 'POST /classwork/remarks/summary': REMARKS_R,
+  'GET /classwork/marks/sheets': ACD_R, 'POST /classwork/marks/sheets': ACD_F, 'GET /classwork/marks/sheets/:id': ACD_R, 'PUT /classwork/marks/sheets/:id/marks': ACD_F,
+  'POST /classwork/marks/sheets/:id/submit': ACD_F, 'DELETE /classwork/marks/sheets/:id': ACD_F, 'GET /classwork/marks/sheets/:id/template.xlsx': ACD_F, 'GET /classwork/marks/sheets/:id/export.xlsx': ACD_R,
+  'GET /classwork/dashboard': ACD_F, 'GET /classwork/reports/teaching': TEACH_ALL,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
@@ -161,7 +171,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');
