@@ -401,6 +401,10 @@ model Assignment {
   createdById String
   submissions Submission[]
   createdAt   DateTime     @default(now())
+  /// Faculty step 4: ASSIGNMENT or PROJECT; rubric (marking guide); aiDrafted = brief/rubric started from an AI draft.
+  kind        String       @default("ASSIGNMENT")
+  rubric      String?
+  aiDrafted   Boolean      @default(false)
 
   @@map("assignments")
 }
@@ -1489,4 +1493,133 @@ model DailyUpdateItem {
   @@index([updateId])
   @@index([batchId])
   @@map("daily_update_items")
+}
+
+// ───────────────────────────── Faculty steps 4–7 ─────────────────────────────
+
+/// Practical per batch (Faculty module 6). Exercises and viva questions can start from an AI suggestion.
+model Practical {
+  id            String            @id @default(cuid())
+  batchId       String
+  subjectId     String?
+  title         String
+  aim           String?
+  instructions  String
+  vivaQuestions String?
+  scheduledOn   String? /// YYYY-MM-DD (academy day)
+  durationMin   Int               @default(120)
+  maxMarks      Int?
+  aiDrafted     Boolean           @default(false)
+  createdById   String
+  records       PracticalRecord[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([batchId])
+  @@map("practicals")
+}
+
+/// One student's result in a practical: DONE / ABSENT / PENDING, optional marks and remarks.
+model PracticalRecord {
+  id           String    @id @default(cuid())
+  practicalId  String
+  practical    Practical @relation(fields: [practicalId], references: [id], onDelete: Cascade)
+  studentId    String
+  status       String    @default("PENDING")
+  marks        Float?
+  remarks      String?
+  recordedById String
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([practicalId, studentId])
+  @@map("practical_records")
+}
+
+/// Class recording (Faculty module 3): a link only. Summary and topic tags can come from an AI suggestion
+/// based on the title and description.
+model ClassRecording {
+  id           String   @id @default(cuid())
+  batchId      String
+  subjectId    String?
+  sessionId    String?
+  title        String
+  url          String
+  description  String?
+  recordedOn   String /// YYYY-MM-DD
+  summary      String?
+  tags         String? /// comma-separated
+  aiSummarized Boolean  @default(false)
+  createdById  String
+  createdAt    DateTime @default(now())
+
+  @@index([batchId, recordedOn])
+  @@map("class_recordings")
+}
+
+/// Class activity logged per class (Faculty module 8).
+model ClassActivity {
+  id          String   @id @default(cuid())
+  batchId     String
+  subjectId   String?
+  sessionId   String?
+  date        String /// YYYY-MM-DD
+  type        String /// DISCUSSION | QUIZ | GROUP_WORK | DEMO | PRESENTATION | ROLE_PLAY | OTHER
+  title       String
+  description String?
+  aiSuggested Boolean  @default(false)
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([batchId, date])
+  @@map("class_activities")
+}
+
+/// Student remark (Faculty module 9). Kept as a record: never edited or deleted. Counsellors read only.
+model StudentRemark {
+  id        String   @id @default(cuid())
+  studentId String
+  batchId   String?
+  authorId  String
+  category  String /// ACADEMIC | BEHAVIOUR | ATTENDANCE | GENERAL
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([studentId, createdAt])
+  @@map("student_remarks")
+}
+
+/// Internal marks upload (Faculty module 10): Draft → Submitted (teacher) → Approved (Admin, via the approval queue).
+model InternalMarkSheet {
+  id                String         @id @default(cuid())
+  batchId           String
+  subjectId         String
+  title             String
+  maxMarks          Int
+  status            String         @default("DRAFT") /// DRAFT | SUBMITTED | APPROVED
+  createdById       String
+  submittedAt       DateTime?
+  approvalRequestId String?
+  approvedById      String?
+  approvedAt        DateTime?
+  returnedNote      String?
+  marks             InternalMark[]
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([batchId, subjectId])
+  @@index([status])
+  @@map("internal_mark_sheets")
+}
+
+model InternalMark {
+  id        String            @id @default(cuid())
+  sheetId   String
+  sheet     InternalMarkSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  studentId String
+  marks     Float?
+  absent    Boolean           @default(false)
+  remarks   String?
+
+  @@unique([sheetId, studentId])
+  @@map("internal_marks")
 }

@@ -25,14 +25,14 @@ import { draftLessonPlan } from '../services/lessonPlanDraft';
 
 const r = Router();
 
-async function academyDay() {
+export async function academyDay() {
   const s = await getSettings();
   const tz = s.academy.timeZone;
   const today = isoDate(toCalendarDate(new Date(), tz));
   const y = new Date(zonedTimeToUtc(parseIsoDate(today)!, tz).getTime() - 12 * 3600_000);
   return { tz, today, yesterday: isoDate(toCalendarDate(y, tz)) };
 }
-function dayRange(date: string, tz: string) {
+export function dayRange(date: string, tz: string) {
   const c = parseIsoDate(date);
   if (!c) throw badRequest('Use a date in the form YYYY-MM-DD.');
   const from = zonedTimeToUtc(c, tz);
@@ -40,7 +40,7 @@ function dayRange(date: string, tz: string) {
 }
 
 /** The batch exists, the user may work on it, the subject belongs to its course and the module to the subject. */
-async function checkSyllabus(req: Request, batchId: string, subjectId?: string | null, moduleId?: string | null) {
+export async function checkSyllabus(req: Request, batchId: string, subjectId?: string | null, moduleId?: string | null) {
   const batch = await prisma.batch.findUnique({ where: { id: batchId }, select: { id: true, code: true, courseId: true, course: { select: { name: true } } } });
   if (!batch || !(await canAccessBatch(req.user!, batchId))) throw notFound('Batch not found');
   const subject = subjectId ? await prisma.subject.findUnique({ where: { id: subjectId } }) : null;

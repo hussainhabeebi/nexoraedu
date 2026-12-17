@@ -13,7 +13,7 @@ export const PERMISSIONS = {
   'attendance:mark': 'Mark attendance', 'materials:manage': 'Materials & assignments',
   'exams:read': 'View exams', 'exams:manage': 'Question bank, exams, results',
   'reports:read': 'View & export reports', 'approvals:act': 'Act on approvals', 'audit:read': 'View audit logs',
-  'whatsapp:send': 'WhatsApp inbox: chat with contacts (Chatwoot)', 'whatsapp:broadcast': 'Create & send WhatsApp broadcast campaigns', 'chatbot:manage': 'Configure the WhatsApp AI chatbot', 'checkin:manage': 'Manage check-in points and see all staff check-ins', 'notifications:manage': 'Manage notification templates',
+  'whatsapp:send': 'WhatsApp inbox: chat with contacts (Chatwoot)', 'whatsapp:broadcast': 'Create & send WhatsApp broadcast campaigns', 'chatbot:manage': 'Configure the WhatsApp AI chatbot', 'checkin:manage': 'Manage check-in points and see all staff check-ins', 'remarks:read': 'Read student remarks (read-only)', 'notifications:manage': 'Manage notification templates',
 } as const;
 export type Permission = keyof typeof PERMISSIONS | '*' | 'portal:student' | 'portal:parent';
 
@@ -25,7 +25,7 @@ export const DEFAULT_ROLES: { key: string; name: string; permissions: Permission
   },
   {
     key: 'admin', name: 'Administrator',
-    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send', 'whatsapp:broadcast', 'chatbot:manage', 'checkin:manage'],
+    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send', 'whatsapp:broadcast', 'chatbot:manage', 'checkin:manage', 'approvals:act'],
   },
   {
     key: 'sales_manager', name: 'Sales Manager',
@@ -33,7 +33,7 @@ export const DEFAULT_ROLES: { key: string; name: string; permissions: Permission
   },
   // C8: counselors see only students converted from their own leads (students:read_own). Granting
   // students:read instead widens this to all students — a management decision (SRS 6.12 "R").
-  { key: 'counselor', name: 'Counselor', permissions: ['leads:read', 'leads:create', 'leads:update', 'students:read_own', 'reports:read', 'whatsapp:send'] },
+  { key: 'counselor', name: 'Counselor', permissions: ['leads:read', 'leads:create', 'leads:update', 'students:read_own', 'reports:read', 'whatsapp:send', 'remarks:read'] },
   { key: 'finance_manager', name: 'Finance Manager', permissions: ['finance:read', 'finance:collect', 'finance:manage', 'students:read', 'reports:read', 'approvals:act', 'whatsapp:send', 'whatsapp:broadcast'] },
   { key: 'finance_staff', name: 'Finance Staff', permissions: ['finance:read', 'finance:collect', 'students:read', 'reports:read', 'whatsapp:send'] },
   {

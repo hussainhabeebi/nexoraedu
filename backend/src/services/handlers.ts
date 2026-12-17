@@ -110,6 +110,19 @@ export function registerHandlers() {
     },
   });
 
+  // Faculty internal marks: Submitted -> Approved by Admin (final). A rejection or return sends the sheet back to Draft.
+  registerApprovalHandler('INTERNAL_MARKS', {
+    onApprove: async (tx, r, actor) => {
+      const sh = await tx.internalMarkSheet.findUniqueOrThrow({ where: { id: r.entityId } });
+      if (sh.status !== 'SUBMITTED') throw badRequest('This mark sheet is no longer waiting for approval.');
+      await tx.internalMarkSheet.update({ where: { id: sh.id }, data: { status: 'APPROVED', approvedById: actor, approvedAt: new Date(), returnedNote: null } });
+    },
+    onReject: async (tx, r) => {
+      const last = await tx.approvalAction.findFirst({ where: { requestId: r.id }, orderBy: { createdAt: 'desc' }, select: { comment: true } });
+      await tx.internalMarkSheet.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'DRAFT', returnedNote: last?.comment ?? 'Returned by Admin', approvalRequestId: null } });
+    },
+  });
+
   registerApprovalHandler('EXAM_REATTEMPT', {
     onApprove: async (tx, r) => {
       await tx.examAssignment.upsert({

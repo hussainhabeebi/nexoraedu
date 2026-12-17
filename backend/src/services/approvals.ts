@@ -41,6 +41,7 @@ export const APPROVAL_TYPES: Record<string, string> = {
   ATTENDANCE_EDIT: 'Late attendance edit',
   EXAM_REATTEMPT: 'Exam re-attempt / eligibility exception',
   USER_PRIVILEGE: 'Privileged role grant',
+  INTERNAL_MARKS: 'Internal marks approval',
 };
 /** Workflows that can never be switched off (every type the application raises). */
 export const MANDATORY_APPROVAL_TYPES = Object.keys(APPROVAL_TYPES);

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
-  LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList,
+  LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -41,6 +41,12 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/staff/attendance-report', label: 'Attendance report', icon: AlertTriangle, perm: ['academics:read', 'attendance:mark'] },
       { to: '/staff/lesson-plans', label: 'Lesson plans', icon: NotebookPen, perm: ['academics:read', 'attendance:mark'] },
       { to: '/staff/daily-update', label: 'Daily update', icon: ClipboardList, perm: ['attendance:mark', 'academics:manage', 'academics:read'] },
+      { to: '/staff/practicals', label: 'Practicals', icon: FlaskConical, perm: ['academics:read', 'attendance:mark'] },
+      { to: '/staff/assignments', label: 'Assignments & projects', icon: ClipboardPen, perm: ['academics:read', 'materials:manage'] },
+      { to: '/staff/recordings', label: 'Recordings & activities', icon: Video, perm: ['academics:read', 'attendance:mark'] },
+      { to: '/staff/remarks', label: 'Student remarks', icon: MessageSquareText, perm: ['attendance:mark', 'academics:manage'] },
+      { to: '/staff/internal-marks', label: 'Internal marks', icon: FileSpreadsheet, perm: ['academics:read', 'attendance:mark'] },
+      { to: '/staff/teaching-report', label: 'Teaching report', icon: LineChart, perm: ['academics:manage', 'users:manage', 'audit:read'] },
       { to: '/staff/check-in', label: 'Check-in', icon: QrCode },
     ],
   },

@@ -438,7 +438,7 @@ r.get('/assignments', can('academics:read', 'materials:manage'), ah(async (req, 
   res.json({ items: await prisma.assignment.findMany({ where: { ...(req.query.batchId && { batchId: String(req.query.batchId) }), ...(scope && { batchId: { in: scope } }) }, orderBy: { dueAt: 'desc' }, include: { _count: { select: { submissions: true } } } }) });
 }));
 r.post('/assignments', can('materials:manage'), ah(async (req, res) => {
-  const d = z.object({ batchId: z.string(), subjectId: z.string().optional().nullable(), title: z.string().min(2), description: z.string().optional(), dueAt: z.coerce.date(), maxMarks: z.number().int().min(1).default(100) }).parse(req.body);
+  const d = z.object({ batchId: z.string(), subjectId: z.string().optional().nullable(), title: z.string().min(2), description: z.string().optional(), dueAt: z.coerce.date(), maxMarks: z.number().int().min(1).default(100), kind: z.enum(['ASSIGNMENT', 'PROJECT']).default('ASSIGNMENT'), rubric: z.string().max(4000).nullable().optional(), aiDrafted: z.boolean().optional() }).parse(req.body);
   if (!(await canAccessBatch(req.user!, d.batchId))) throw forbidden('You can only set assignments for your own batches.');
   const a = await atomic(async (tx) => {
     const a = await tx.assignment.create({ data: { ...d, createdById: req.user!.id } });

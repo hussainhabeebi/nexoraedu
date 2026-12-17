@@ -62,7 +62,8 @@ export const DEFAULT_SETTINGS = {
     handoverMessage: 'Thank you! I have passed your message to our counsellor, who will reply to you here shortly.',
   },
   /** attendanceEarlyWarningMargin: points above the threshold within which a falling attendance is flagged early. */
-  academics: { attendanceThreshold: 75, attendanceEditWindowHours: 24, attendanceEarlyWarningMargin: 5 },
+  /** aiStudentDataEnabled: AI summaries that read student data (remarks). Off until the data-privacy review is done (client document §8). */
+  academics: { attendanceThreshold: 75, attendanceEditWindowHours: 24, attendanceEarlyWarningMargin: 5, aiStudentDataEnabled: false },
   exams: { minAttendanceForExam: 0, requireFeesCleared: false, gradeScale: [
     { min: 90, grade: 'A+' }, { min: 80, grade: 'A' }, { min: 70, grade: 'B+' }, { min: 60, grade: 'B' }, { min: 50, grade: 'C' }, { min: 40, grade: 'D' }, { min: 0, grade: 'F' },
   ] },

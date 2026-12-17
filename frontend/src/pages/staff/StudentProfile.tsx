@@ -9,8 +9,9 @@ import StudentAccount from '@/components/StudentAccount';
 import WaChat from '@/components/WaChat';
 import EnrollmentHistory from '@/components/EnrollmentHistory';
 import { Avatar, Badge, Card, Confirm, Empty, Input, KV, Modal, PageLoader, Progress, Select, Tabs, Textarea } from '@/components/ui';
+import { StudentRemarks } from './Remarks';
 
-type Tab = 'overview' | 'enrollments' | 'fees' | 'academics' | 'documents' | 'history' | 'whatsapp';
+type Tab = 'overview' | 'enrollments' | 'fees' | 'academics' | 'remarks' | 'documents' | 'history' | 'whatsapp';
 const STATUSES = ['ADMITTED', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'WITHDRAWN', 'TERMINATED'];
 
 /** Guardians, with parent portal access (fees and receipts of this student) managed by student administrators. */
@@ -97,7 +98,7 @@ export default function StudentProfile() {
       </div>
 
       <Tabs value={tab} onChange={setTab} tabs={[
-        { key: 'overview', label: 'Overview' }, { key: 'enrollments', label: 'Enrollments' }, ...(s.balance != null ? [{ key: 'fees' as const, label: 'Fees' }] : []), { key: 'academics', label: 'Attendance & results' },
+        { key: 'overview', label: 'Overview' }, { key: 'enrollments', label: 'Enrollments' }, ...(s.balance != null ? [{ key: 'fees' as const, label: 'Fees' }] : []), { key: 'academics', label: 'Attendance & results' }, ...(can('remarks:read', 'attendance:mark', 'academics:manage', 'students:manage') ? [{ key: 'remarks' as const, label: 'Remarks' }] : []),
         { key: 'documents', label: 'Documents', count: s.documents.length }, { key: 'history', label: 'History' }, ...(can('whatsapp:send') ? [{ key: 'whatsapp' as const, label: 'WhatsApp' }] : []),
       ]} />
 
@@ -116,6 +117,7 @@ export default function StudentProfile() {
         </div>
       )}
       {tab === 'enrollments' && <EnrollmentHistory studentId={s.id} />}
+      {tab === 'remarks' && <StudentRemarks studentId={s.id} />}
       {tab === 'fees' && <StudentAccount studentId={s.id} />}
       {tab === 'academics' && (
         <div className="grid gap-6 lg:grid-cols-2">
