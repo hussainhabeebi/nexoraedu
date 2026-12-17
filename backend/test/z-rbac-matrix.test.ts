@@ -101,7 +101,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /academics/faculty': EXM_R, 'PUT /academics/faculty/:userId': ACD_M,
   'POST /academics/batches/:id/allocations': ACD_M, 'DELETE /academics/allocations/:id': ACD_M,
   'GET /academics/timetable': ACD_R, 'POST /academics/timetable': ACD_M, 'PATCH /academics/timetable/:id': ACD_M, 'DELETE /academics/timetable/:id': ACD_M, 'POST /academics/timetable/publish': ACD_M,
-  'GET /academics/sessions/:id/attendance': ACD_R, 'POST /academics/sessions/:id/attendance': ACD_F, 'GET /academics/batches/:id/attendance-summary': ACD_R,
+  'GET /academics/sessions/:id/attendance': ACD_R, 'POST /academics/sessions/:id/attendance': ACD_F, 'GET /academics/batches/:id/attendance-summary': ACD_R, 'GET /academics/attendance/report': ACD_R,
   'GET /academics/materials': ACD_R, 'POST /academics/materials': ACD_F, 'DELETE /academics/materials/:id': ACD_F,
   'GET /academics/assignments': ACD_R, 'POST /academics/assignments': ACD_F, 'GET /academics/assignments/:id/submissions': ACD_F, 'PATCH /academics/submissions/:id': ACD_F,
   // ── Finance (Mgmt R, Admin R, FinMgr CRUDA, FinStaff CRU) ──

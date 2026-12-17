@@ -4,6 +4,7 @@ import { purgeExpiredRateLimits } from '../lib/rate-store';
 import { getSettings } from '../lib/settings';
 import { notifyRole, notifyUser } from '../services/notify';
 import { runFeeReminders } from '../services/feeReminders';
+import { attendanceRiskReport } from '../services/attendanceRisk';
 import { finalizeAttempt } from '../routes/portal';
 import { runBroadcastWorker } from '../services/broadcast';
 
@@ -29,10 +30,28 @@ export async function runDailyDigest() {
   const s = await getSettings();
   const stale = await prisma.lead.findMany({ where: { status: { in: ['NEW', 'CONTACTED', 'INTERESTED', 'COUNSELLED'] }, lastActivityAt: { lt: new Date(Date.now() - s.crm.inactivityDays * DAY) } }, select: { id: true } });
   if (stale.length) await notifyRole('sales_manager', 'Inactive leads', `${stale.length} lead(s) have had no activity for ${s.crm.inactivityDays}+ days.`, '/staff/leads?inactive=1');
-  // ACD-14 at-risk students → Academic Manager
-  const low = await prisma.$queryRaw<{ c: bigint }[]>`
-    SELECT COUNT(*) c FROM (SELECT a."studentId" FROM attendance a GROUP BY 1 HAVING COUNT(*) >= 3 AND 100.0 * SUM(CASE WHEN a.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) / COUNT(*) < ${s.academics.attendanceThreshold}) x`;
-  if (Number(low[0]?.c ?? 0) > 0) await notifyRole('academic_manager', 'At-risk students', `${low[0].c} student(s) are below ${s.academics.attendanceThreshold}% attendance.`, '/staff/dashboard');
+  await attendanceDigest();
+}
+
+/**
+ * ACD-14 / Faculty step 2: daily attendance alert. Academic Managers get the totals; each teacher gets the counts for
+ * the batches they teach (students below the threshold, and students trending toward it), linking to the report.
+ */
+export async function attendanceDigest() {
+  const rep = await attendanceRiskReport(null);
+  const t = rep.threshold;
+  if (rep.below.length || rep.trending.length) {
+    await notifyRole('academic_manager', 'Attendance alert', `${rep.below.length} student(s) below ${t}% and ${rep.trending.length} trending toward ${t}%.`, '/staff/attendance-report');
+  }
+  const alloc = await prisma.facultyAllocation.findMany({ select: { facultyId: true, batchId: true } });
+  const byFaculty = new Map<string, Set<string>>();
+  for (const a of alloc) byFaculty.set(a.facultyId, (byFaculty.get(a.facultyId) ?? new Set()).add(a.batchId));
+  for (const [facultyId, batches] of byFaculty) {
+    const below = rep.below.filter((x) => batches.has(x.batch.id)).length;
+    const trending = rep.trending.filter((x) => batches.has(x.batch.id)).length;
+    if (below || trending) await notifyUser(facultyId, 'Attendance alert for your batches', `${below} student(s) below ${t}% and ${trending} trending toward ${t}%.`, '/staff/attendance-report');
+  }
+  return { below: rep.below.length, trending: rep.trending.length };
 }
 
 /** EXM-09 auto-submit on timeout. */
