@@ -7,9 +7,10 @@ import { ah, badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { can, userCan } from '../lib/auth';
 import { audit } from '../lib/audit';
 import { getSettings } from '../lib/settings';
-import { slugify } from '../lib/util';
+import { slugify, toCsv } from '../lib/util';
 import { createApproval } from '../services/approvals';
 import { notifyLater } from '../services/notify';
+import { attendanceRiskReport } from '../services/attendanceRisk';
 import { atomic } from '../lib/db';
 import { DELETE_SPECS, deleteIfUnused } from '../services/setupDelete';
 
@@ -384,6 +385,26 @@ r.get('/batches/:id/attendance-summary', can('academics:read', 'attendance:mark'
       return { ...s, ...m, percentage: pct, belowThreshold: pct != null && pct < st.academics.attendanceThreshold };
     }),
   });
+}));
+
+// ── Attendance report: below the threshold and trending toward it (Faculty step 2) ──
+// Teachers see only their own batches; Academic / Admin roles see all running batches. CSV export is audit-logged.
+r.get('/attendance/report', can('academics:read', 'attendance:mark'), ah(async (req, res) => {
+  const scope = await batchScopeIds(req.user!);
+  const batchId = req.query.batchId ? String(req.query.batchId) : null;
+  if (batchId && scope && !scope.includes(batchId)) throw notFound('Batch not found');
+  const rep = await attendanceRiskReport(batchId ? [batchId] : scope);
+  if (req.query.format === 'csv') {
+    const row = (x: (typeof rep.below | typeof rep.trending)[number], status: string) => ({
+      Status: status, Student: x.name, 'Student ID': x.studentCode, Batch: x.batch.code, 'Attendance %': x.percentage ?? '', Attended: x.present, Classes: x.total,
+      [`Last ${rep.recentDays} days %`]: x.recentPercentage ?? '', 'Classes in a row to reach threshold': status === 'Below' ? (x.classesToRecover ?? '') : '', Reasons: x.reasonText.join('; '),
+    });
+    await audit(prisma, req, 'EXPORT', 'attendance_report', batchId, null, { below: rep.below.length, trending: rep.trending.length, threshold: rep.threshold });
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', `attachment; filename="attendance-below-${rep.threshold}.csv"`);
+    return res.send(toCsv([...rep.below.map((x) => row(x, 'Below')), ...rep.trending.map((x) => row(x, 'Trending toward threshold'))]));
+  }
+  res.json(rep);
 }));
 
 // ── Materials (ACD-10) ──

@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
-  LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode,
+  LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -38,6 +38,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/staff/courses', label: 'Courses', icon: BookOpen, perm: ['academics:read', 'masters:manage'] },
       { to: '/staff/batches', label: 'Batches', icon: Layers, perm: ['academics:read'] },
       { to: '/staff/timetable', label: 'Timetable & attendance', icon: CalendarDays, perm: ['academics:read', 'attendance:mark'] },
+      { to: '/staff/attendance-report', label: 'Attendance report', icon: AlertTriangle, perm: ['academics:read', 'attendance:mark'] },
       { to: '/staff/check-in', label: 'Check-in', icon: QrCode },
     ],
   },

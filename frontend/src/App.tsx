@@ -40,6 +40,7 @@ const Batches = L(() => import('./pages/staff/Batches'));
 const BatchDetail = L(() => import('./pages/staff/BatchDetail'));
 const Timetable = L(() => import('./pages/staff/Timetable'));
 const CheckIn = L(() => import('./pages/staff/CheckIn'));
+const AttendanceReport = L(() => import('./pages/staff/AttendanceReport'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -128,6 +129,7 @@ export default function App() {
           <Route path="batches/:id" element={P(['academics:read', 'students:read'], <BatchDetail />)} />
           <Route path="timetable" element={P(['academics:read', 'attendance:mark'], <Timetable />)} />
           <Route path="check-in" element={<CheckIn />} />
+          <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
           <Route path="attendance/:sessionId" element={P(['attendance:mark'], <Attendance />)} />
           <Route path="exams" element={P(['exams:read'], <Exams />)} />
           <Route path="exams/:id" element={P(['exams:read'], <ExamDetail />)} />
