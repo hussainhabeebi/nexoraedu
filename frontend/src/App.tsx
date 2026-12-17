@@ -41,6 +41,8 @@ const BatchDetail = L(() => import('./pages/staff/BatchDetail'));
 const Timetable = L(() => import('./pages/staff/Timetable'));
 const CheckIn = L(() => import('./pages/staff/CheckIn'));
 const AttendanceReport = L(() => import('./pages/staff/AttendanceReport'));
+const LessonPlans = L(() => import('./pages/staff/LessonPlans'));
+const DailyUpdate = L(() => import('./pages/staff/DailyUpdate'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -130,6 +132,8 @@ export default function App() {
           <Route path="timetable" element={P(['academics:read', 'attendance:mark'], <Timetable />)} />
           <Route path="check-in" element={<CheckIn />} />
           <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
+          <Route path="lesson-plans" element={P(['academics:read', 'attendance:mark'], <LessonPlans />)} />
+          <Route path="daily-update" element={P(['academics:read', 'attendance:mark', 'academics:manage'], <DailyUpdate />)} />
           <Route path="attendance/:sessionId" element={P(['attendance:mark'], <Attendance />)} />
           <Route path="exams" element={P(['exams:read'], <Exams />)} />
           <Route path="exams/:id" element={P(['exams:read'], <ExamDetail />)} />
