@@ -48,6 +48,7 @@ const WA: Role[] = ['sa', 'admin', 'sales', 'couns', 'finmgr', 'finstaff', 'acad
 const STUDENT: Role[] = ['student'];
 const CHATBOT: Role[] = ['sa', 'admin'];
 const CHECKIN_M: Role[] = ['sa', 'admin', 'acad'];
+const TEACH_ALL: Role[] = ['sa', 'mgmt', 'admin', 'acad']; // every teacher's daily updates: not faculty (own only)
 // WhatsApp broadcasts (whatsapp:broadcast): campaign roles; templates + media editable by them and Super Admin.
 const WA_B: Role[] = ['sa', 'admin', 'sales', 'finmgr', 'acad'];
 const PARENT: Role[] = ['sa', 'parent']; // Super Admin oversight: sees no children unless linked
@@ -147,6 +148,8 @@ const MATRIX: Record<string, Exp> = {
   // ── Staff check-in (any staff member checks in; Admin / Academic Manager manage) ──
   'GET /checkin/points/resolve': STAFF, 'GET /checkin/me': STAFF, 'POST /checkin': STAFF, 'POST /checkin/checkout': STAFF, 'GET /checkin/access': ALL,
   'GET /checkin/points': CHECKIN_M, 'POST /checkin/points': CHECKIN_M, 'PATCH /checkin/points/:id': CHECKIN_M, 'GET /checkin/report': CHECKIN_M,
+  'GET /teaching/lesson-plans': ACD_R, 'POST /teaching/lesson-plans': ACD_F, 'PATCH /teaching/lesson-plans/:id': ACD_F, 'DELETE /teaching/lesson-plans/:id': ACD_F, 'POST /teaching/lesson-plans/draft': ACD_F, 'GET /teaching/options': ACD_R,
+  'GET /teaching/daily-updates/prefill': ACD_F, 'PUT /teaching/daily-updates/:date': ACD_F, 'GET /teaching/daily-updates/mine': ACD_F, 'GET /teaching/daily-updates': TEACH_ALL,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
@@ -158,7 +161,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

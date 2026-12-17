@@ -17,6 +17,7 @@ import authRoutes from './routes/auth';
 import adminRoutes from './routes/admin';
 import chatbotRoutes from './routes/chatbot';
 import checkinRoutes from './routes/checkin';
+import teachingRoutes from './routes/teaching';
 import academicsRoutes from './routes/academics';
 import crmRoutes from './routes/crm';
 import studentRoutes, { documentsRouter } from './routes/students';
@@ -98,6 +99,7 @@ export function createApp() {
 
   v1.use('/admin/chatbot', chatbotRoutes);
   v1.use('/checkin', checkinRoutes);
+  v1.use('/teaching', teachingRoutes);
   v1.use('/admin', adminRoutes);
   v1.use('/academics', academicsRoutes);
   v1.use('/crm', crmRoutes);

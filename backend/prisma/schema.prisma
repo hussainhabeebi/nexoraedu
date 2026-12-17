@@ -1424,3 +1424,69 @@ model StaffCheckIn {
   @@index([date])
   @@map("staff_checkins")
 }
+
+// ───────────────────────────── Lesson plans and daily work updates (Faculty step 3) ─────────────────────────────
+
+/** A teacher's plan for one class topic, per batch and subject. */
+model LessonPlan {
+  id          String            @id @default(cuid())
+  batchId     String
+  subjectId   String
+  moduleId    String?
+  teacherId   String
+  topic       String
+  /// Planned class day, "YYYY-MM-DD" (academy calendar); optional
+  plannedDate String?
+  durationMin Int               @default(60)
+  objectives  String?
+  /// Steps / activities of the class
+  plan        String
+  resources   String?
+  homework    String?
+  status      String            @default("PLANNED") // PLANNED, TAUGHT
+  taughtOn    String?
+  /// The text was started from an AI draft (reviewed and saved by the teacher)
+  aiDrafted   Boolean           @default(false)
+  items       DailyUpdateItem[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([batchId, subjectId])
+  @@index([teacherId, plannedDate])
+  @@map("lesson_plans")
+}
+
+/** What a teacher did on one academy day: one update per teacher per day, one item per class. */
+model DailyUpdate {
+  id          String            @id @default(cuid())
+  teacherId   String
+  /// Academy calendar day, "YYYY-MM-DD"
+  date        String
+  summary     String?
+  items       DailyUpdateItem[]
+  submittedAt DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@unique([teacherId, date])
+  @@index([date])
+  @@map("daily_updates")
+}
+
+model DailyUpdateItem {
+  id            String       @id @default(cuid())
+  updateId      String
+  update        DailyUpdate  @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  batchId       String
+  subjectId     String?
+  sessionId     String?
+  lessonPlanId  String?
+  lessonPlan    LessonPlan?  @relation(fields: [lessonPlanId], references: [id], onDelete: SetNull)
+  workDone      String
+  /// Attendance of that class when the update was written (copied for the record)
+  present       Int?
+  total         Int?
+
+  @@index([updateId])
+  @@index([batchId])
+  @@map("daily_update_items")
+}
