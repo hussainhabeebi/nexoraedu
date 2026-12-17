@@ -104,6 +104,7 @@ model User {
   notifications      Notification[]
   guardianOf         Guardian[]      @relation("GuardianUser")
   financeStudents    Student[]       @relation("FinanceOwner")
+  checkIns           StaffCheckIn[]  @relation("CheckInUser")
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -1383,4 +1384,43 @@ model WaMedia {
   createdAt   DateTime @default(now())
 
   @@map("wa_media")
+}
+
+
+// ───────────────────────────── Staff check-in (Faculty step 1; feeds HR attendance) ─────────────────────────────
+
+/** A place staff check in at by scanning its QR code (e.g. a classroom or the front office). Never deleted. */
+model CheckInPoint {
+  id        String         @id @default(cuid())
+  name      String
+  /// Secret code printed in the QR; regenerating it makes old printouts stop working
+  code      String         @unique
+  isActive  Boolean        @default(true)
+  checkIns  StaffCheckIn[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@map("checkin_points")
+}
+
+/** One check-in per staff member per academy day (Asia/Kolkata), by QR or manual entry, for offline or online classes. */
+model StaffCheckIn {
+  id         String        @id @default(cuid())
+  userId     String
+  user       User          @relation("CheckInUser", fields: [userId], references: [id])
+  /// Academy calendar day, "YYYY-MM-DD"
+  date       String
+  method     String // QR, MANUAL
+  mode       String // OFFLINE, ONLINE
+  pointId    String?
+  point      CheckInPoint? @relation(fields: [pointId], references: [id])
+  checkInAt  DateTime      @default(now())
+  checkOutAt DateTime?
+  note       String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@unique([userId, date])
+  @@index([date])
+  @@map("staff_checkins")
 }

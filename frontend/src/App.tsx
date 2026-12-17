@@ -39,6 +39,7 @@ const Courses2 = L(() => import('./pages/staff/AcademicCourses'));
 const Batches = L(() => import('./pages/staff/Batches'));
 const BatchDetail = L(() => import('./pages/staff/BatchDetail'));
 const Timetable = L(() => import('./pages/staff/Timetable'));
+const CheckIn = L(() => import('./pages/staff/CheckIn'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -69,7 +70,7 @@ function RequireAuth({ children, student, parent, perm, anyPortal }: { children:
   const { user, can, ready } = useAuth();
   const loc = useLocation();
   if (!ready) return <div className="flex min-h-screen items-center justify-center"><Spinner className="h-6 w-6" /></div>;
-  if (!user) return <Navigate to={student ? '/student/login' : '/login'} state={{ from: loc.pathname }} replace />;
+  if (!user) return <Navigate to={student ? '/student/login' : '/login'} state={{ from: loc.pathname + loc.search }} replace />;
   // Forced password change, then mandatory MFA enrolment, before anything else (the API enforces the same).
   const step = pendingStep(user);
   if (step && loc.pathname !== step) return <Navigate to={step} replace />;
@@ -126,6 +127,7 @@ export default function App() {
           <Route path="batches" element={P(['academics:read'], <Batches />)} />
           <Route path="batches/:id" element={P(['academics:read', 'students:read'], <BatchDetail />)} />
           <Route path="timetable" element={P(['academics:read', 'attendance:mark'], <Timetable />)} />
+          <Route path="check-in" element={<CheckIn />} />
           <Route path="attendance/:sessionId" element={P(['attendance:mark'], <Attendance />)} />
           <Route path="exams" element={P(['exams:read'], <Exams />)} />
           <Route path="exams/:id" element={P(['exams:read'], <ExamDetail />)} />
