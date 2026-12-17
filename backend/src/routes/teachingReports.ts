@@ -13,6 +13,7 @@ import { batchScopeIds, facultyBatchIds } from '../lib/policy';
 import { formatDate, isoDate, parseIsoDate, toCalendarDate, zonedTimeToUtc } from '../lib/caldate';
 import { toXlsx, XLSX_TYPE } from '../lib/xlsx';
 import PDFDocument from '../lib/pdf';
+import { pdfHeader } from '../lib/exportFormats';
 import { academyDay, dayRange } from './teaching';
 import { assignmentTracker } from './classwork';
 
@@ -108,17 +109,6 @@ const COLUMNS: [string, string][] = [
   ['lessonPlans', 'Lesson plans written'], ['lessonsTaught', 'Lessons taught'], ['practicals', 'Practicals'], ['assignments', 'Assignments / projects'], ['recordings', 'Recordings'],
   ['activities', 'Activities'], ['remarks', 'Remarks'], ['marksDraft', 'Marks: draft'], ['marksSubmitted', 'Marks: submitted'], ['marksApproved', 'Marks: approved'], ['checkInDays', 'Check-in days'],
 ];
-
-/** The Nexora mark (navy circle, orange N) and name at the top of a PDF page. */
-function pdfHeader(doc: InstanceType<typeof PDFDocument>, title: string, subtitle: string) {
-  doc.save().translate(40, 30).scale(0.5);
-  doc.circle(32, 32, 32).fill('#1e3a8a');
-  doc.path('M20 46V18h6l12 16V18h6v28h-6L26 30v16z').fill('#f97316');
-  doc.restore();
-  doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(16).text('NEXORA', 80, 34, { continued: true }).fillColor('#f97316').text(' ACADEMY');
-  doc.fillColor('#111').fontSize(12).text(title, 40, 75);
-  doc.fillColor('#64748b').font('Helvetica').fontSize(8).text(subtitle, 40, 92);
-}
 
 r.get('/reports/teaching', can('academics:read'), ah(async (req, res) => {
   if (await batchScopeIds(req.user!)) throw forbidden('The teaching report is for Academic and Admin staff.');

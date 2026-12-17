@@ -160,6 +160,11 @@ const MATRIX: Record<string, Exp> = {
   'GET /classwork/marks/sheets': ACD_R, 'POST /classwork/marks/sheets': ACD_F, 'GET /classwork/marks/sheets/:id': ACD_R, 'PUT /classwork/marks/sheets/:id/marks': ACD_F,
   'POST /classwork/marks/sheets/:id/submit': ACD_F, 'DELETE /classwork/marks/sheets/:id': ACD_F, 'GET /classwork/marks/sheets/:id/template.xlsx': ACD_F, 'GET /classwork/marks/sheets/:id/export.xlsx': ACD_R,
   'GET /classwork/dashboard': ACD_F, 'GET /classwork/reports/teaching': TEACH_ALL,
+  // Administration (client document §4): clash check and reminders for the people who plan batches and staff;
+  // unusual activity with the audit log; plain-English questions for every reports:read holder (each report keeps
+  // its own permission inside); overview for Admin, Academic Manager and Management.
+  'GET /administration/clashes': CHECKIN_M, 'GET /administration/unusual-activity': AUDIT, 'POST /administration/reminders': CHECKIN_M,
+  'POST /administration/ask': STAFF, 'GET /administration/overview': ['sa', 'mgmt', 'admin', 'acad'],
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
@@ -171,7 +176,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

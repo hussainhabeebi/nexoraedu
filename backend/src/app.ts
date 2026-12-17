@@ -20,6 +20,7 @@ import checkinRoutes from './routes/checkin';
 import teachingRoutes from './routes/teaching';
 import classworkRoutes from './routes/classwork';
 import teachingReportRoutes from './routes/teachingReports';
+import administrationRoutes from './routes/administration';
 import academicsRoutes from './routes/academics';
 import crmRoutes from './routes/crm';
 import studentRoutes, { documentsRouter } from './routes/students';
@@ -104,6 +105,7 @@ export function createApp() {
   v1.use('/teaching', teachingRoutes);
   v1.use('/classwork', classworkRoutes);
   v1.use('/classwork', teachingReportRoutes);
+  v1.use('/administration', administrationRoutes);
   v1.use('/admin', adminRoutes);
   v1.use('/academics', academicsRoutes);
   v1.use('/crm', crmRoutes);

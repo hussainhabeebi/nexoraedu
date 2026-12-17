@@ -13,7 +13,7 @@ export default function Audit() {
   const [page, setPage] = useState(1);
   const [entity, setEntity] = useState('');
   const [view, setView] = useState<any>(null);
-  const path = { audit: `/admin/audit-logs${qs({ page, pageSize: 50, entity })}`, logins: `/admin/login-logs?page=${page}&pageSize=50`, notifications: `/admin/notification-logs?page=${page}&pageSize=50`, integrations: `/admin/integration-logs?page=${page}&pageSize=50` }[tab];
+  const path = { audit: `/admin/audit-logs${qs({ page, pageSize: 50, entity, userId: sp.get('userId') })}`, logins: `/admin/login-logs?page=${page}&pageSize=50`, notifications: `/admin/notification-logs?page=${page}&pageSize=50`, integrations: `/admin/integration-logs?page=${page}&pageSize=50` }[tab];
   const { data, isLoading } = useGet<any>(path);
   const cols: Record<T, any[]> = {
     audit: [

@@ -1,5 +1,5 @@
 /** Role-specific dashboards (SRS §16) and report catalogue (SRS §15). */
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { Prisma } from '#prisma';
 import { prisma } from '../lib/prisma';
 import { audit } from '../lib/audit';
@@ -10,6 +10,7 @@ import { getSettings } from '../lib/settings';
 import { money, toCsv } from '../lib/util';
 import { canActOn } from '../services/approvals';
 import { dbDate } from '../lib/db';
+import { ddmmyyyy, sendTable } from '../lib/exportFormats';
 
 const r = Router();
 const startOfDay = (d = new Date()) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -192,7 +193,7 @@ r.get('/', ah(async (req, res) => {
 /** batchIds: null = unrestricted; otherwise only these batches (faculty, DSH-09 / RPT-02). */
 type ReportFn = (q: { from: Date; to: Date; batchIds: string[] | null; [k: string]: any }) => Promise<Record<string, unknown>[]>;
 const inBatches = (col: string, ids: string[] | null) => (ids ? (ids.length ? Prisma.sql`AND ${Prisma.raw(col)} IN (${Prisma.join(ids)})` : Prisma.sql`AND 0`) : Prisma.empty);
-const REPORTS: Record<string, { title: string; perm: string[]; run: ReportFn }> = {
+export const REPORTS: Record<string, { title: string; perm: string[]; run: ReportFn; columns?: string[]; noDates?: boolean }> = {
   students: {
     title: 'Student list', perm: ['students:read'],
     run: async ({ from, to }) => (await prisma.student.findMany({ where: { admissionDate: { gte: from, lte: to } }, include: { course: true, batch: true }, orderBy: { studentCode: 'asc' } }))
@@ -265,11 +266,11 @@ const REPORTS: Record<string, { title: string; perm: string[]; run: ReportFn }> 
   attendance: {
     title: 'Attendance by student', perm: ['academics:read'],
     run: async ({ from, to, batchIds }) => prisma.$queryRaw`
-      SELECT b.code "Batch", s."studentCode" "ID", s."fullName" "Student", COUNT(a.id) "Sessions",
+      SELECT c.name "Course", b.code "Batch", s."studentCode" "ID", s."fullName" "Student", COUNT(a.id) "Sessions",
         SUM(CASE WHEN a.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) "Attended",
         ROUND(100.0 * SUM(CASE WHEN a.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END) / NULLIF(COUNT(a.id), 0), 1) "%"
-      FROM attendance a JOIN students s ON s.id = a."studentId" JOIN timetable_sessions t ON t.id = a."sessionId" JOIN batches b ON b.id = t."batchId"
-      WHERE t."startsAt" BETWEEN ${dbDate(from)} AND ${dbDate(to)} ${inBatches('b.id', batchIds)} GROUP BY 1, 2, 3 ORDER BY 1, 6`,
+      FROM attendance a JOIN students s ON s.id = a."studentId" JOIN timetable_sessions t ON t.id = a."sessionId" JOIN batches b ON b.id = t."batchId" JOIN courses c ON c.id = b."courseId"
+      WHERE t."startsAt" BETWEEN ${dbDate(from)} AND ${dbDate(to)} ${inBatches('b.id', batchIds)} GROUP BY 1, 2, 3, 4 ORDER BY 2, 7`,
   },
   'exam-results': {
     title: 'Examination results', perm: ['exams:read'],
@@ -277,27 +278,90 @@ const REPORTS: Record<string, { title: string; perm: string[]; run: ReportFn }> 
       SELECT e.title "Exam", e.type "Type", s."studentCode" "ID", s."fullName" "Student", r.marks "Marks", e."totalMarks" "Total", r.percentage "%", r.grade "Grade", CASE WHEN r.passed THEN 'Pass' ELSE 'Fail' END "Result", CASE WHEN e."resultsPublished" THEN 'Yes' ELSE 'No' END "Published"
       FROM results r JOIN exams e ON e.id = r."examId" JOIN students s ON s.id = r."studentId" WHERE e."startAt" BETWEEN ${dbDate(from)} AND ${dbDate(to)} ${inBatches('e."batchId"', batchIds)} ORDER BY 1, 5 DESC`,
   },
+  // ── Administration phase (client document §4): marks, staff, staff attendance, fee dues, pending documents ──
+  'internal-marks': {
+    title: 'Internal marks', perm: ['academics:read'], columns: ['Course', 'Batch', 'Subject', 'Assessment', 'Status', 'ID', 'Student', 'Marks', 'Out of', '%'],
+    run: async ({ from, to, batchIds }) => prisma.$queryRaw`
+      SELECT c.name "Course", b.code "Batch", sub.name "Subject", sh.title "Assessment", sh.status "Status", s."studentCode" "ID", s."fullName" "Student",
+        CASE WHEN m.absent THEN 'AB' ELSE m.marks END "Marks", sh."maxMarks" "Out of",
+        CASE WHEN m.absent OR m.marks IS NULL THEN NULL ELSE ROUND(100.0 * m.marks / sh."maxMarks", 1) END "%"
+      FROM internal_marks m JOIN internal_mark_sheets sh ON sh.id = m."sheetId" JOIN students s ON s.id = m."studentId" JOIN batches b ON b.id = sh."batchId" JOIN courses c ON c.id = b."courseId" JOIN subjects sub ON sub.id = sh."subjectId"
+      WHERE sh."updatedAt" BETWEEN ${dbDate(from)} AND ${dbDate(to)} ${inBatches('b.id', batchIds)} ORDER BY 2, 3, 4, 7`,
+  },
+  staff: {
+    title: 'Staff directory', perm: ['users:read'], noDates: true, columns: ['Name', 'Username', 'Roles', 'Department', 'Designation', 'Joining date', 'Active', 'Last sign-in'],
+    run: async () => (await prisma.user.findMany({ where: { roles: { none: { role: { key: { in: ['student', 'parent'] } } } } }, include: { roles: { include: { role: true } }, department: true }, orderBy: { name: 'asc' } }))
+      .map((u) => ({ Name: u.name, Username: u.username, Roles: u.roles.map((r) => r.role.name).join(', '), Department: u.department?.name ?? '', Designation: u.designation ?? '', 'Joining date': u.joiningDate?.toISOString().slice(0, 10) ?? '', Active: u.isActive ? 'Yes' : 'No', 'Last sign-in': u.lastLoginAt?.toISOString().slice(0, 10) ?? '' })),
+  },
+  'staff-attendance': {
+    title: 'Staff attendance (check-in)', perm: ['checkin:manage', 'users:manage'], columns: ['Staff', 'Days checked in', 'By QR', 'Manual', 'Online classes', 'Offline', 'Checked out'],
+    run: async ({ from, to }) => prisma.$queryRaw`
+      SELECT u.name "Staff", COUNT(*) "Days checked in", SUM(CASE WHEN c.method = 'QR' THEN 1 ELSE 0 END) "By QR", SUM(CASE WHEN c.method = 'MANUAL' THEN 1 ELSE 0 END) "Manual",
+        SUM(CASE WHEN c.mode = 'ONLINE' THEN 1 ELSE 0 END) "Online classes", SUM(CASE WHEN c.mode = 'OFFLINE' THEN 1 ELSE 0 END) "Offline", SUM(CASE WHEN c."checkOutAt" IS NOT NULL THEN 1 ELSE 0 END) "Checked out"
+      FROM staff_checkins c JOIN users u ON u.id = c."userId" WHERE c.date BETWEEN ${from.toISOString().slice(0, 10)} AND ${to.toISOString().slice(0, 10)} GROUP BY u.id, u.name ORDER BY 1`,
+  },
+  'fee-dues': {
+    title: 'Fee dues by student', perm: ['finance:read'], columns: ['Course', 'Batch', 'ID', 'Student', 'Phone', 'Installments due', 'Amount due', 'Oldest due date', 'Days overdue'],
+    run: async ({ to }) => prisma.$queryRaw`
+      SELECT c.name "Course", COALESCE(b.code, '') "Batch", s."studentCode" "ID", s."fullName" "Student", s.phone "Phone", COUNT(i.id) "Installments due",
+        ROUND(SUM(i.amount - i."paidAmount"), 2) "Amount due", substr(MIN(i."dueDate"), 1, 10) "Oldest due date",
+        CAST(MAX(0, julianday('now') - julianday(MIN(i."dueDate"))) AS INTEGER) "Days overdue"
+      FROM installments i JOIN fee_plans p ON p.id = i."feePlanId" JOIN students s ON s.id = p."studentId" JOIN courses c ON c.id = s."courseId" LEFT JOIN batches b ON b.id = s."batchId"
+      WHERE i.status IN ('DUE', 'PARTIAL') AND i."dueDate" <= ${dbDate(to)} AND i.amount > i."paidAmount"
+      GROUP BY s.id ORDER BY 7 DESC`,
+  },
+  'documents-pending': {
+    title: 'Student documents pending', perm: ['documents:verify', 'students:manage'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
+    run: async () => pendingDocuments(),
+  },
 };
 
+/** Per current student: mandatory document types not yet given, uploads waiting for verification, and rejected ones. */
+export async function pendingDocuments() {
+  const [types, students] = await Promise.all([
+    prisma.masterItem.findMany({ where: { type: 'document_type', isActive: true } }),
+    prisma.student.findMany({ where: { status: { in: ['ADMITTED', 'ACTIVE'] } }, include: { documents: { select: { type: true, status: true } }, course: { select: { name: true } }, batch: { select: { code: true } } }, orderBy: { fullName: 'asc' } }),
+  ]);
+  const label = (code: string) => types.find((t) => t.code === code)?.label ?? code;
+  const mandatory = types.filter((t) => (t.meta as any)?.mandatory);
+  return students.map((s) => {
+    const missing = mandatory.filter((m) => !s.documents.some((d) => d.type === m.code && d.status !== 'REJECTED')).map((m) => m.label);
+    const pending = s.documents.filter((d) => d.status === 'PENDING').map((d) => label(d.type));
+    const rejected = s.documents.filter((d) => d.status === 'REJECTED' && !s.documents.some((x) => x.type === d.type && x.status !== 'REJECTED')).map((d) => label(d.type));
+    return { Course: s.course.name, Batch: s.batch?.code ?? '', ID: s.studentCode, Student: s.fullName, Missing: missing.join(', '), 'Awaiting verification': pending.join(', '), Rejected: rejected.join(', '), _studentId: s.id };
+  }).filter((r) => r.Missing || r['Awaiting verification'] || r.Rejected);
+}
+
 r.get('/reports', can('reports:read'), ah(async (req, res) => {
-  res.json({ items: Object.entries(REPORTS).filter(([, v]) => v.perm.some((p) => userCan(req, p))).map(([key, v]) => ({ key, title: v.title })) });
+  res.json({ items: Object.entries(REPORTS).filter(([, v]) => v.perm.some((p) => userCan(req, p))).map(([key, v]) => ({ key, title: v.title, noDates: !!v.noDates })) });
 }));
-r.get('/reports/:key', can('reports:read'), ah(async (req, res) => {
-  const rep = REPORTS[req.params.key];
+
+/** Runs a report with the caller's permissions and batch scope. Used by the Reports page and the plain-English questions. */
+export async function runReport(req: Request, key: string, from: Date, to: Date) {
+  const rep = REPORTS[key];
   if (!rep) throw badRequest('Unknown report');
   if (!rep.perm.some((p) => userCan(req, p))) throw forbidden('You do not have access to this report.'); // 403, not 400
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw badRequest('Invalid date range.');
+  const rows = (await rep.run({ from, to, batchIds: await batchScopeIds(req.user!) })).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v])));
+  return { title: rep.title, rows, noDates: !!rep.noDates };
+}
+const visible = (rows: Record<string, unknown>[]) => rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('_'))));
+
+r.get('/reports/:key', can('reports:read'), ah(async (req, res) => {
   const from = req.query.from ? new Date(String(req.query.from)) : new Date(Date.now() - 30 * 864e5);
   const to = req.query.to ? new Date(String(req.query.to) + 'T23:59:59') : new Date();
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw badRequest('Invalid date range.');
-  const rows = await rep.run({ from, to, batchIds: await batchScopeIds(req.user!) });
+  const { title, rows, noDates } = await runReport(req, req.params.key, from, to);
+  const format = String(req.query.format ?? 'json');
   // RPT-08: every report run and export is audit-logged (filters + row count, never the data itself).
-  await audit(prisma, req, req.query.format === 'csv' ? 'REPORT_EXPORT' : 'REPORT_RUN', 'report', req.params.key, null, { from, to, rows: rows.length, format: req.query.format ?? 'json' });
-  if (req.query.format === 'csv') {
+  await audit(prisma, req, format === 'json' ? 'REPORT_RUN' : 'REPORT_EXPORT', 'report', req.params.key, null, { from, to, rows: rows.length, format });
+  const period = noDates ? `As of ${ddmmyyyy(new Date().toISOString().slice(0, 10))}` : `${ddmmyyyy(from.toISOString().slice(0, 10))} to ${ddmmyyyy(String(req.query.to ?? new Date().toISOString().slice(0, 10)))}`;
+  if (format === 'csv') {
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="${req.params.key}-${from.toISOString().slice(0, 10)}.csv"`);
-    return res.send(toCsv(rows));
+    return res.send(toCsv(visible(rows)));
   }
-  res.json({ title: rep.title, from, to, rows });
+  if (format === 'xlsx' || format === 'pdf') return sendTable(res, format, { filename: `${req.params.key}-${from.toISOString().slice(0, 10)}`, title, subtitle: period, rows: visible(rows), columns: REPORTS[req.params.key].columns });
+  res.json({ title, from, to, rows, period });
 }));
 
 export default r;

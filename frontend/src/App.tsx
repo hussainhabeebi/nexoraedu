@@ -49,6 +49,7 @@ const Recordings = L(() => import('./pages/staff/Recordings'));
 const Remarks = L(() => import('./pages/staff/Remarks'));
 const InternalMarks = L(() => import('./pages/staff/InternalMarks'));
 const TeachingReport = L(() => import('./pages/staff/TeachingReport'));
+const Administration = L(() => import('./pages/staff/Administration'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -160,6 +161,7 @@ export default function App() {
           <Route path="whatsapp/broadcasts/:id" element={P(['whatsapp:broadcast'], <WaBroadcastDetail />)} />
           <Route path="whatsapp/broadcasts/:id/edit" element={P(['whatsapp:broadcast'], <WaBroadcastEditor />)} />
           <Route path="reports" element={P(['reports:read'], <Reports />)} />
+          <Route path="administration" element={P(['users:manage', 'academics:manage', 'audit:read'], <Administration />)} />
           <Route path="users" element={P(['users:read'], <Users />)} />
           <Route path="settings/*" element={P(['settings:manage', 'masters:manage', 'notifications:manage', 'chatbot:manage'], <Settings />)} />
           <Route path="audit" element={P(['audit:read'], <Audit />)} />

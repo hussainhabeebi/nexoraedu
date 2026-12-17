@@ -84,4 +84,8 @@ export function parseIsoDate(s: string): CalendarDate | null {
 export const dayDiff = (a: CalendarDate, b: CalendarDate) => Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 864e5);
 
 /** Human date in the academy zone, e.g. "28 Feb 2027" (for messages and PDFs). */
-export const formatDate = (instant: Date, tz: string) => instant.toLocaleDateString('en-IN', { timeZone: tz, day: '2-digit', month: 'short', year: 'numeric' });
+/** DD-MM-YYYY in the academy time zone (client document, common standards). */
+export const formatDate = (instant: Date, tz: string) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric' }).formatToParts(instant).map((x) => [x.type, x.value]));
+  return `${p.day}-${p.month}-${p.year}`;
+};
