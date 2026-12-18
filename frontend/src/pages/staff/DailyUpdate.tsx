@@ -132,6 +132,8 @@ function MyUpdate() {
 function AllUpdates() {
   const [date, setDate] = useState(todayIso());
   const { data, isLoading } = useGet<any>(`/teaching/daily-updates${qs({ date })}`);
+  const { can } = useAuth();
+  const remind = useMut((ids: string[]) => api('/administration/reminders', { body: { kind: 'DAILY_UPDATE', userIds: ids, date } }), { success: (r: any) => `Reminder sent to ${r.sent}` });
   if (isLoading || !data) return <PageLoader />;
   return (
     <div className="space-y-6">
@@ -144,7 +146,7 @@ function AllUpdates() {
         <Stat label="Had classes, no update" value={data.missing.length} tone={data.missing.length ? 'rose' : 'brand'} />
       </div>
       {data.missing.length > 0 && (
-        <Card title="No update yet">
+        <Card title="No update yet" actions={can('academics:manage', 'users:manage') && <button className="btn-secondary btn-sm" disabled={remind.isPending} onClick={() => remind.mutate(data.missing.map((m: any) => m.id))}>Remind them</button>}>
           <div className="flex flex-wrap gap-2">{data.missing.map((m: any) => <Badge key={m.id} status="FAILED">{m.name}</Badge>)}</div>
         </Card>
       )}

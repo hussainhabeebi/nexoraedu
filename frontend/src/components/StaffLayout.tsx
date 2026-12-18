@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award, BarChart3, Bell, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
+  Award, BarChart3, Bell, Building2, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
   LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -62,6 +62,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'Insights & admin',
     items: [
+      { to: '/staff/administration', label: 'Administration', icon: Building2, perm: ['users:manage', 'academics:manage', 'audit:read'] },
       { to: '/staff/reports', label: 'Reports', icon: BarChart3, perm: ['reports:read'] },
       { to: '/staff/users', label: 'Users & roles', icon: Users, perm: ['users:read'] },
       { to: '/staff/settings', label: 'Settings', icon: Settings, perm: ['settings:manage', 'masters:manage', 'notifications:manage'] },

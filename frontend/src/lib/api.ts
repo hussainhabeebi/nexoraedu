@@ -117,7 +117,11 @@ export async function api<T = any>(path: string, opts: Opts = {}, retry = true):
     setSession(null);
   }
   if (opts.raw) {
-    if (!res.ok) throw new ApiError(res.status, 'Download failed');
+    if (!res.ok) {
+      let message = 'Download failed';
+      try { message = (await res.json()).error?.message || message; } catch { /* not JSON */ }
+      throw new ApiError(res.status, message);
+    }
     return res as any;
   }
   const text = await res.text();
@@ -141,6 +145,17 @@ export async function download(path: string, filename: string, open = false) {
     a.download = filename;
     a.click();
   }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Download a file produced by a POST (e.g. an answer to a report question exported to Excel or PDF). */
+export async function downloadPost(path: string, body: unknown, filename: string) {
+  const res: Response = await api(path, { body, raw: true });
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 

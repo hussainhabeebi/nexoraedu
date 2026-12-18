@@ -37,6 +37,8 @@ export async function aiSuggest<S extends z.ZodType>(label: string, schema: S, p
     status = e instanceof Anthropic.APIError ? e.status : status;
     error = (e instanceof Anthropic.APIError ? `Anthropic ${e.status ?? ''} ${e.name}` : String(e?.message ?? e)).slice(0, 300);
     if (e instanceof Anthropic.APIError) throw badRequest('The AI service is busy or unavailable. Please try again in a minute, or write it yourself.');
+    // An answer that does not fit the expected shape (e.g. a report the user may not run) is refused, not a crash.
+    if (e instanceof Anthropic.AnthropicError) throw badRequest('The AI could not give a usable answer for this. Please rephrase it, or do it yourself.');
     throw e;
   } finally {
     await prisma.integrationLog.create({ data: { name: 'anthropic', method: 'POST', endpoint: `/v1/messages (${label})`, status: status ?? null, durationMs: Date.now() - started, error: error ?? null } }).catch(() => undefined);
