@@ -31,6 +31,8 @@ const AUDIT: Role[] = ['sa', 'mgmt'];
 const LEADS_R: Role[] = ['sa', 'mgmt', 'admin', 'sales', 'couns'];
 const LEADS_W: Role[] = ['sa', 'sales', 'couns'];
 const LEADS_A: Role[] = ['sa', 'sales'];
+const LEADS_ASSIGN: Role[] = ['sa', 'admin', 'sales']; // client document §3: Admin can reassign in bulk
+const LEADS_ALL: Role[] = ['sa', 'mgmt', 'admin', 'sales']; // leads:read_all
 const APPS_W: Role[] = ['sa', 'admin', 'sales', 'couns'];
 const STU_W: Role[] = ['sa', 'admin'];
 const DOCS: Role[] = ['sa', 'admin']; // decision 2
@@ -64,7 +66,8 @@ const MATRIX: Record<string, Exp> = {
   'GET /dashboard': ALL, // role-specific widgets, scoped server-side
   'GET /files/:name': ALL, // student photos; object-level scope in handler
   // ── Public website & webhooks (own authentication: API key / HMAC / token) ──
-  'GET /public/site': PUBLIC, 'GET /public/courses/:slug': PUBLIC, 'POST /public/enquiry': PUBLIC, 'GET /public/wa-media/:name': PUBLIC, // registered broadcast media only (WhatsApp downloads it)
+  'GET /public/site': PUBLIC, 'GET /public/courses/:slug': PUBLIC, 'POST /public/enquiry': PUBLIC, 'GET /public/wa-media/:name': PUBLIC, 'GET /public/unsubscribe': PUBLIC, 'POST /public/unsubscribe': PUBLIC, // signed link in sales emails
+  // registered broadcast media only (WhatsApp downloads it)
   'POST /public/applications': PUBLIC,
   'GET /public/applications/status': PUBLIC, 'GET /public/certificates/verify/:code': PUBLIC,
   'POST /webhooks/chatwoot': PUBLIC, 'POST /webhooks/website-leads': PUBLIC, 'POST /webhooks/payment': PUBLIC,
@@ -81,7 +84,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /admin/audit-logs': AUDIT, 'GET /admin/login-logs': AUDIT, 'GET /admin/notification-logs': USERS_R, 'GET /admin/integration-logs': AUDIT,
   // ── CRM (SA CRUD, Mgmt R, Admin R, Sales CRUDA, Counselor CRU own) ──
   'GET /crm/leads': LEADS_R, 'POST /crm/leads/check-duplicate': LEADS_W, 'POST /crm/leads': LEADS_W, 'GET /crm/leads/:id': LEADS_R,
-  'PATCH /crm/leads/:id': LEADS_W, 'POST /crm/leads/:id/status': LEADS_W, 'POST /crm/leads/assign': LEADS_A, 'POST /crm/leads/:id/activities': LEADS_W,
+  'PATCH /crm/leads/:id': LEADS_W, 'POST /crm/leads/:id/status': LEADS_W, 'POST /crm/leads/assign': LEADS_ASSIGN, 'POST /crm/leads/:id/activities': LEADS_W,
   'POST /crm/leads/:id/follow-ups': LEADS_W, 'POST /crm/follow-ups/:id/complete': LEADS_W, 'GET /crm/follow-ups': LEADS_R,
   'POST /crm/leads/:id/counselling': LEADS_W, 'POST /crm/leads/import': LEADS_W, 'POST /crm/leads/:id/merge': LEADS_A,
   'GET /crm/applications': LEADS_R, 'GET /crm/applications/:id': LEADS_R, 'POST /crm/leads/:id/application': LEADS_W,
@@ -160,6 +163,12 @@ const MATRIX: Record<string, Exp> = {
   'GET /classwork/marks/sheets': ACD_R, 'POST /classwork/marks/sheets': ACD_F, 'GET /classwork/marks/sheets/:id': ACD_R, 'PUT /classwork/marks/sheets/:id/marks': ACD_F,
   'POST /classwork/marks/sheets/:id/submit': ACD_F, 'DELETE /classwork/marks/sheets/:id': ACD_F, 'GET /classwork/marks/sheets/:id/template.xlsx': ACD_F, 'GET /classwork/marks/sheets/:id/export.xlsx': ACD_R,
   'GET /classwork/dashboard': ACD_F, 'GET /classwork/reports/teaching': TEACH_ALL,
+  // Sales workspace (client document §3): callers work their own leads; templates, removing opt-outs and the team
+  // report are for the Sales Manager, Admin and Super Admin (Management reads the report).
+  'GET /sales/meta': LEADS_R, 'GET /sales/queue': LEADS_R, 'POST /sales/leads/:id/calls': LEADS_W, 'GET /sales/follow-up-suggestion': LEADS_R, 'POST /sales/calls/summarize': LEADS_W,
+  'GET /sales/templates': LEADS_R, 'POST /sales/templates': LEADS_ASSIGN, 'PATCH /sales/templates/:id': LEADS_ASSIGN,
+  'POST /sales/messages/draft': LEADS_W, 'POST /sales/messages/preview': LEADS_W, 'POST /sales/messages': LEADS_W, 'GET /sales/messages': LEADS_R,
+  'GET /sales/opt-outs': LEADS_R, 'POST /sales/opt-outs': LEADS_W, 'DELETE /sales/opt-outs': LEADS_ASSIGN, 'GET /sales/report': LEADS_ALL,
   // Administration (client document §4): clash check and reminders for the people who plan batches and staff;
   // unusual activity with the audit log; plain-English questions for every reports:read holder (each report keeps
   // its own permission inside); overview for Admin, Academic Manager and Management.
@@ -176,7 +185,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

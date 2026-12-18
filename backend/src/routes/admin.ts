@@ -361,6 +361,10 @@ r.put('/settings/:key', can('settings:manage'), ah(async (req, res) => {
     value.aiStudentDataEnabled = value.aiStudentDataEnabled === true;
     if (value.aiStudentDataEnabled !== !!(before as any).aiStudentDataEnabled && !req.user!.roles.includes('super_admin')) throw forbidden('Only a Super Administrator can change AI use of student data.');
   }
+  if (key === 'crm') {
+    value.aiLeadDataEnabled = value.aiLeadDataEnabled === true;
+    if (value.aiLeadDataEnabled !== !!(before as any).aiLeadDataEnabled && !req.user!.roles.includes('super_admin')) throw forbidden('Only a Super Administrator can change AI use of lead data.');
+  }
   if (key === 'finance') {
     const fin = z.object({
       dueDayOfMonth: z.number().int().min(1).max(28).nullable(),

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award, BarChart3, Bell, Building2, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
+  Award, BarChart3, Bell, Building2, Headset, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
   LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -18,6 +18,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     title: 'Admissions',
     items: [
       { to: '/staff/leads', label: 'Leads', icon: UserPlus, perm: ['leads:read'] },
+      { to: '/staff/sales', label: 'Sales workspace', icon: Headset, perm: ['leads:read'] },
       { to: '/staff/follow-ups', label: 'Follow-ups', icon: PhoneCall, perm: ['leads:read'] },
       { to: '/staff/applications', label: 'Applications', icon: FileText, perm: ['leads:read', 'students:manage'] },
       { to: '/staff/whatsapp', label: 'WhatsApp inbox', icon: MessageCircle, perm: ['whatsapp:send'] },

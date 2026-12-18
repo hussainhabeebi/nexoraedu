@@ -1,4 +1,5 @@
 /** Workflow automation (SRS §5.7): fee reminders, follow-up reminders, inactivity alerts, exam auto-submit. */
+import { runSalesMessages } from '../services/sales';
 import { prisma } from '../lib/prisma';
 import { purgeExpiredRateLimits } from '../lib/rate-store';
 import { getSettings } from '../lib/settings';
@@ -70,7 +71,7 @@ export async function runExamSweeper() {
 
 /**
  * Cron Triggers (wrangler.jsonc `triggers.crons`, times in UTC):
- *   * * * * *     exam auto-submit sweeper (EXM-09), WhatsApp broadcast sending (one minute's quota per run)
+ *   * * * * *     exam auto-submit sweeper (EXM-09), WhatsApp broadcast sending (one minute's quota per run), sales emails
  *   *\/5 * * * *  CRM follow-up reminders (CRM-08/09)
  *   30 3 * * *    09:00 India time: fee reminders (FIN-08) and the daily digest
  * Every job is safe to run again (reminders are marked as sent), so a retried or overlapping run sends nothing twice.
@@ -87,6 +88,7 @@ export async function runScheduled(cron: string, _at: Date = new Date()) {
   if (cron === '* * * * *') {
     await safe('exam', runExamSweeper);
     await safe('broadcasts', () => runBroadcastWorker());
+    await safe('sales-messages', () => runSalesMessages());
   }
   else if (cron === '*/5 * * * *') {
     await safe('crm', runCrmReminders);

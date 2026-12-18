@@ -21,7 +21,7 @@ const STATUSES = ['NEW', 'CONTACTED', 'INTERESTED', 'COUNSELLED', 'APPLICATION',
 const CLOSED: LeadStatus[] = ['ADMITTED', 'NOT_INTERESTED', 'LOST', 'JUNK'];
 
 /** CRM-05: counselors see only their own leads unless they hold leads:read_all. */
-function scope(req: Request): Prisma.LeadWhereInput {
+export function scope(req: Request): Prisma.LeadWhereInput {
   return userCan(req, 'leads:read_all') ? {} : { ownerId: req.user!.id };
 }
 /** API-08: counselors may act only on applications of their own leads. */
@@ -31,7 +31,7 @@ async function scopedApplication(req: Request, id: string) {
   const { lead: _lead, ...rest } = a;
   return rest;
 }
-async function getScopedLead(req: Request, id: string) {
+export async function getScopedLead(req: Request, id: string) {
   const lead = await prisma.lead.findFirst({ where: { id, ...scope(req) } });
   if (!lead) throw notFound('Lead not found or not assigned to you.');
   return lead;
@@ -310,6 +310,12 @@ const importBody = z.object({
 type ImportResult = { row: number; status: 'ready' | 'duplicate' | 'created' | 'skipped' | 'merged' | 'error'; message?: string; warnings?: string[]; leadId?: string; code?: string; existing?: { id: string; code: string; name: string; owner: string | null } };
 
 const str = (v: unknown) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
+/** "ARJUN DAS" / "arjun das" → "Arjun Das"; mixed-case names are kept as typed. */
+export const tidyName = (v: string) => {
+  const t = v.replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (t !== t.toUpperCase() && t !== t.toLowerCase()) return t;
+  return t.toLowerCase().replace(/(^|[\s.'-])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
+};
 const keyOf = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 r.post('/leads/import', can('leads:create'), ah(async (req, res) => {
@@ -335,8 +341,12 @@ r.post('/leads/import', can('leads:create'), ah(async (req, res) => {
   for (const [i, raw] of rows.entries()) {
     const row = raw._row ?? i + 2;
     const warnings: string[] = [];
-    const name = [str(raw.name), str(raw.last_name)].filter(Boolean).join(' ');
-    const phone = str(raw.phone).replace(/\.0+$/, '');
+    const rawName = [str(raw.name), str(raw.last_name)].filter(Boolean).join(' ');
+    const name = tidyName(rawName);
+    if (name !== rawName) warnings.push(`Name tidied: "${rawName}" → "${name}"`);
+    let phone = str(raw.phone).replace(/\.0+$/, '');
+    const parts = phone.split(/\s*[/,;|]\s*|\s+or\s+/i).filter((x) => x.replace(/\D/g, '').length >= 10);
+    if (parts.length > 1) { warnings.push(`Several numbers given; used the first (${parts[0]}), others added to notes`); raw.notes = [str(raw.notes), `Other numbers: ${parts.slice(1).join(', ')}`].filter(Boolean).join('\n'); phone = parts[0]; }
     let email: string | null = str(raw.email).toLowerCase() || null;
     const errors: string[] = [];
     if (name.length < 2) errors.push('Name is missing');
@@ -375,6 +385,11 @@ r.post('/leads/import', can('leads:create'), ah(async (req, res) => {
     try {
       const dup = await findDuplicateLead(prisma, data.phone, data.email);
       const existing = dup ? { id: dup.id, code: dup.code, name: dup.name, owner: dup.owner?.name ?? null } : undefined;
+      // Likely duplicate: same name and city under a different number (flagged for a person to merge, not merged).
+      if (!dup && data.city) {
+        const similar = await prisma.lead.findFirst({ where: { name: data.name, city: data.city, status: { not: 'JUNK' } }, select: { code: true } });
+        if (similar) warnings.push(`Possible duplicate of ${similar.code} (same name and city, different phone) — check and merge if it is the same person`);
+      }
       if (dryRun) {
         out.push({ row, status: dup ? 'duplicate' : 'ready', message: dup ? `Already exists: ${dup.code} — ${dup.name}${dup.owner ? ` (${dup.owner.name})` : ''}` : undefined, warnings, existing });
         continue;

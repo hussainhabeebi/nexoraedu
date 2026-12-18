@@ -20,7 +20,8 @@ export const DEFAULT_SETTINGS = {
    * Off by default (owner decision 2026-11-10); a Super Administrator can switch it on in Settings → Security.
    */
   security: { sessionTimeoutMin: 0, passwordMinLength: 10, maxFailedLogins: 5, lockMinutes: 15, activationHours: 72, mfaRequired: false },
-  crm: { autoAssign: 'round_robin', inactivityDays: 3 },
+  /** aiLeadDataEnabled: AI summaries of call notes (lead data). Off until the data-privacy review is done (client document §8). */
+  crm: { autoAssign: 'round_robin', inactivityDays: 3, aiLeadDataEnabled: false },
   /**
    * dueDayOfMonth: every NEW fee plan's installments fall due on this day of each month (academy zone), the first
    *   one on the first such day on or after the plan's start date. null = legacy policy (admission/start day).

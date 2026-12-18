@@ -15,6 +15,7 @@ import { applicationDataSchema, assertBatchAvailable, validateApplicationData } 
 import { notifyLater } from '../services/notify';
 import { createLead, findDuplicateLead } from './crm';
 import { atomic } from '../lib/db';
+import { verifyUnsubscribe } from '../services/sales';
 
 const r = Router();
 const formLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, store: new D1Store('form:'), message: { error: { code: 'RATE_LIMIT', message: 'Too many submissions. Please try again later.' } } });
@@ -121,6 +122,31 @@ r.get('/wa-media/:name', ah(async (req, res) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('Content-Type', m.contentType);
   if (!(await sendStoredFile(res, name))) throw notFound();
+}));
+
+/**
+ * Unsubscribe link in sales emails (client document §3: "Opt-out list respected for every email and text").
+ * The link carries the message id and a signature, never the address. GET only shows a button: link scanners in
+ * mail systems open links automatically, so the opt-out itself is a POST.
+ */
+const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font-family:system-ui,sans-serif;max-width:480px;margin:15vh auto;padding:0 16px;color:#0f172a}button{background:#1e3a8a;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer}</style></head><body><h1 style="font-size:20px">${title}</h1>${body}</body></html>`;
+const unsubQuery = z.object({ m: z.string().regex(/^[a-z0-9]{10,40}$/i), s: z.string().regex(/^[A-Za-z0-9_-]{32}$/) });
+r.get('/unsubscribe', formLimiter, ah(async (req, res) => {
+  const q = unsubQuery.safeParse(req.query);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (!q.success || !verifyUnsubscribe(q.data.m, q.data.s)) return res.status(400).send(page('Link not valid', '<p>This unsubscribe link is not valid. Please reply to the email and we will remove you.</p>'));
+  res.send(page('Stop emails from Nexora Academy?', `<form method="post" action="?m=${q.data.m}&amp;s=${q.data.s}"><p>You will not receive admission emails from us any more.</p><button type="submit">Unsubscribe</button></form>`));
+}));
+r.post('/unsubscribe', formLimiter, ah(async (req, res) => {
+  const q = unsubQuery.safeParse(req.query);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  if (!q.success || !verifyUnsubscribe(q.data.m, q.data.s)) return res.status(400).send(page('Link not valid', '<p>This unsubscribe link is not valid.</p>'));
+  const m = await prisma.salesMessage.findUnique({ where: { id: q.data.m }, select: { channel: true, toAddress: true, leadId: true } });
+  if (m?.toAddress) {
+    await prisma.salesOptOut.upsert({ where: { channel_address: { channel: m.channel, address: m.toAddress } }, create: { channel: m.channel, address: m.toAddress, source: 'LINK', reason: 'Unsubscribe link' }, update: {} });
+    await prisma.leadActivity.create({ data: { leadId: m.leadId, type: 'SYSTEM', content: `Unsubscribed from ${m.channel === 'EMAIL' ? 'emails' : 'text messages'} (link in email)` } });
+  }
+  res.send(page('You are unsubscribed', '<p>You will not receive admission emails from Nexora Academy any more.</p>'));
 }));
 
 export default r;
