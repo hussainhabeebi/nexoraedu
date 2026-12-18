@@ -24,6 +24,9 @@ import { executeReportPlan } from '../services/assistant';
 import { aiConfigured } from '../services/chatbot/claude';
 import { REPORTS, pendingDocuments } from './dashboard';
 import { urgency } from './approvals';
+import { flaggedCheckIns } from './checkin';
+import { getFile } from '../lib/files';
+import { recordFileCheck } from '../lib/fileQuality';
 
 const r = Router();
 const ADMIN_VIEW = ['users:manage', 'academics:manage', 'audit:read'] as const; // Admin, Academic Manager, Management, Super Admin
@@ -189,18 +192,44 @@ r.get('/overview', can(...ADMIN_VIEW), ah(async (req, res) => {
   }, {})).map(([type, v]) => ({ type, label: APPROVAL_TYPES[type] ?? type, ...v })).sort((a, b) => b.high - a.high || b.total - a.total);
   const canDocs = userCan(req, 'documents:verify') || userCan(req, 'students:manage');
   const canClash = userCan(req, 'academics:manage') || userCan(req, 'users:manage') || userCan(req, 'masters:manage');
-  const [docs, clashes, unusual] = await Promise.all([
+  const tzNow = (await getSettings()).academy.timeZone;
+  const todayIso = isoDate(toCalendarDate(new Date(), tzNow));
+  const [docs, clashes, unusual, checkIns] = await Promise.all([
     canDocs ? pendingDocuments() : null,
     canClash ? findClashes(30) : null,
     userCan(req, 'audit:read') ? unusualActivity(7) : null,
+    userCan(req, 'checkin:manage') ? flaggedCheckIns(isoDate(toCalendarDate(new Date(Date.now() - 13 * 864e5), tzNow)), todayIso) : null,
   ]);
   res.json({
     approvals: { pending: pending.length, awaitingMe: mine.length, awaitingMeHigh: mine.filter((p) => urgency(p).level === 'HIGH').length, byType },
-    documents: docs && { students: docs.length, missing: docs.filter((d) => d.Missing).length, awaitingVerification: docs.filter((d) => d['Awaiting verification']).length },
+    documents: docs && { students: docs.length, missing: docs.filter((d) => d.Missing).length, awaitingVerification: docs.filter((d) => d['Awaiting verification']).length, possiblyUnreadable: docs.filter((d) => d['Possibly unreadable']).length },
     clashes: clashes && { total: clashes.length, high: clashes.filter((c) => c.severity === 'HIGH').length },
     unusual: unusual && { flagged: unusual.flagged.length, failedLogins: unusual.failedLogins.length },
+    checkIns: checkIns && { flagged: checkIns.length, toReview: checkIns.filter((c) => !c.review).length },
     ai: aiConfigured(),
   });
+}));
+
+/** Quality check for documents uploaded before the check existed (batches of 25; run again until none are left). */
+r.post('/documents/check-files', can('documents:verify', 'students:manage'), ah(async (req, res) => {
+  const docs = await prisma.document.findMany({ where: { status: { not: 'REJECTED' } }, select: { storagePath: true, mimeType: true }, orderBy: { createdAt: 'desc' }, take: 2000 });
+  const done = new Set<string>();
+  const names = docs.map((d) => d.storagePath);
+  for (let i = 0; i < names.length; i += 80) { // D1: at most 100 bound parameters per query
+    for (const c of await prisma.fileCheck.findMany({ where: { storageName: { in: names.slice(i, i + 80) } }, select: { storageName: true } })) done.add(c.storageName);
+  }
+  const todo = docs.filter((d) => !done.has(d.storagePath)).slice(0, 25);
+  let checked = 0, flagged = 0, missingFiles = 0;
+  for (const d of todo) {
+    const obj = await getFile(d.storagePath);
+    if (!obj) { missingFiles++; await prisma.fileCheck.upsert({ where: { storageName: d.storagePath }, create: { storageName: d.storagePath, mimeType: d.mimeType, size: 0, flags: ['The file is missing from storage — ask for it again'] }, update: {} }).catch(() => undefined); continue; }
+    const q = await recordFileCheck(d.storagePath, Buffer.from(await new Response(obj.body as any).arrayBuffer()), d.mimeType);
+    checked++;
+    if (q?.flags.length) flagged++;
+  }
+  const remaining = docs.filter((d) => !done.has(d.storagePath)).length - todo.length;
+  await audit(prisma, req, 'FILE_CHECK', 'document', null, null, { checked, flagged, missingFiles, remaining });
+  res.json({ checked, flagged, missingFiles, remaining });
 }));
 
 export default r;

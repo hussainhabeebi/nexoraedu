@@ -51,7 +51,7 @@ export function currentStage(stages: Stage[], diff: number, everyDays = 7): Stag
 
 export const mask = (channel: string, a: string) =>
   channel === 'EMAIL' ? a.replace(/^(.)(.*)(@.*)$/, (_m, f, mid, d) => `${f}${'•'.repeat(Math.min(6, mid.length))}${d}`)
-    : channel === 'WHATSAPP' ? `${'•'.repeat(Math.max(0, a.length - 4))}${a.slice(-4)}`
+    : channel === 'WHATSAPP' || channel === 'SMS' ? `${'•'.repeat(Math.max(0, a.length - 4))}${a.slice(-4)}`
       : 'in-app';
 
 type Candidate = { installmentId: string; studentId: string; stage: string; channel: Channel; recipientType: 'STUDENT' | 'GUARDIAN'; recipientRef: string; address: string };
@@ -73,11 +73,13 @@ async function recipientsFor(studentIds: string[], fin: Settings['finance']) {
     };
     add('STUDENT', st.id, 'IN_APP', st.userId);
     add('STUDENT', st.id, 'WHATSAPP', st.phone);
+    add('STUDENT', st.id, 'SMS', st.phone);
     add('STUDENT', st.id, 'EMAIL', st.email);
     if (fin.remindGuardians) {
       for (const g of st.guardians) {
         add('GUARDIAN', g.id, 'IN_APP', g.userId);
         add('GUARDIAN', g.id, 'WHATSAPP', g.phone);
+        add('GUARDIAN', g.id, 'SMS', g.phone);
         add('GUARDIAN', g.id, 'EMAIL', g.email);
       }
     }
@@ -210,7 +212,7 @@ async function deliver(r: { installmentId: string; studentId: string; stage: str
   const overdue = diff > 0;
   const key = `fee.reminder_${overdue ? 'overdue' : 'upcoming'}${guardian ? '_guardian' : ''}`;
   const ch = r.channel as Channel;
-  const to = { name: guardian?.name ?? st.fullName, userId: ch === 'IN_APP' ? r.address : null, email: ch === 'EMAIL' ? r.address : null, phone: ch === 'WHATSAPP' ? r.address : null, conversationId: !guardian && ch === 'WHATSAPP' ? st.lead?.chatwootConversationId : null };
+  const to = { name: guardian?.name ?? st.fullName, userId: ch === 'IN_APP' ? r.address : null, email: ch === 'EMAIL' ? r.address : null, phone: ch === 'WHATSAPP' || ch === 'SMS' ? r.address : null, conversationId: !guardian && ch === 'WHATSAPP' ? st.lead?.chatwootConversationId : null };
   const vars = {
     name: guardian?.name ?? st.fullName, student: st.fullName, amount: money(Number(inst.amount) - Number(inst.paidAmount)).toFixed(2),
     dueDate: formatDate(inst.dueDate, tz), installment: inst.seq, days: Math.abs(diff), feeMonth: feeMonthLabel(installmentFeeMonth(inst, tz)),

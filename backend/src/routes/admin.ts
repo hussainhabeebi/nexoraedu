@@ -80,12 +80,17 @@ async function requestPrivilegedGrant(tx: Tx, req: Request, userId: string, name
   return createApproval(tx, { type: 'USER_PRIVILEGE', entityType: 'user', entityId: userId, title: `Grant ${add.join(', ')} to ${name}`, payload: { add }, requestedById: req.user!.id });
 }
 
-r.post('/users', can('users:manage'), ah(async (req, res) => {
-  const d = userSchema.parse(req.body);
+export type NewUser = z.infer<typeof userSchema>;
+/**
+ * Creates a staff account the safe way (shared with Recruitment → hire): privileged roles wait for approval, no
+ * password is created, and the person gets a single-use activation link. `extra(tx, userId)` runs in the same batch.
+ */
+export async function createUserAccount(req: Request, d: NewUser, extra?: (tx: Tx, userId: string) => Promise<unknown>) {
   const roles = await resolveRoles(req, d.roles);
   assertOverrides(req, d.extraPermissions);
   const direct = roles.filter((x) => !isPrivilegedRole(x.key));
   const pending = roles.filter((x) => isPrivilegedRole(x.key)).map((x) => x.key);
+  if (await prisma.user.findFirst({ where: { OR: [{ username: d.username.toLowerCase() }, { email: normalizeEmail(d.email)! }] }, select: { id: true } })) throw conflict('A user with this username or e-mail already exists.');
   const out = await atomic(async (tx) => {
     const u = await tx.user.create({
       data: {
@@ -94,16 +99,23 @@ r.post('/users', can('users:manage'), ah(async (req, res) => {
         // Decision 8: no password is created or sent; the user sets one through a single-use activation link.
         passwordHash: UNUSABLE_PASSWORD, mustChangePassword: false,
         roles: { create: direct.map((x) => ({ roleId: x.id })) },
-        ...(d.roles.includes('faculty') && { faculty: { create: {} } }),
       },
     });
+    // Separate write: atomic() batches do not support nested creates on User.faculty.
+    if (d.roles.includes('faculty')) await tx.facultyProfile.create({ data: { userId: u.id } });
     const approval = pending.length ? await requestPrivilegedGrant(tx, req, u.id, u.name, pending) : null;
     const act = await issueActivationLink(tx, u.id);
     await audit(tx, req, 'CREATE', 'user', u.id, null, { ...d, appliedRoles: direct.map((x) => x.key), pendingRoles: pending, approvalId: approval?.id, activationHours: act.hours });
+    if (extra) await extra(tx, u.id);
     return { u, approval, act };
   });
   notifyLater('user.welcome', { userId: out.u.id, name: out.u.name, email: out.u.email, phone: out.u.phone }, { name: out.u.name, username: out.u.username, link: out.act.link, hours: out.act.hours }, { channels: ['EMAIL', 'WHATSAPP'], sensitive: true });
-  res.status(201).json({ id: out.u.id, activationSent: true, activationHours: out.act.hours, pendingRoles: pending, approval: out.approval });
+  return { id: out.u.id, activationSent: true, activationHours: out.act.hours, pendingRoles: pending, approval: out.approval };
+}
+export const newUserSchema = () => userSchema;
+
+r.post('/users', can('users:manage'), ah(async (req, res) => {
+  res.status(201).json(await createUserAccount(req, userSchema.parse(req.body)));
 }));
 
 r.patch('/users/:id', can('users:manage'), ah(async (req, res) => {
@@ -372,13 +384,21 @@ r.put('/settings/:key', can('settings:manage'), ah(async (req, res) => {
       overdueEveryDays: z.number().int().min(1).max(60),
       overdueMaxDays: z.number().int().min(1).max(365),
       remindGuardians: z.boolean(),
-      reminderChannels: z.array(z.enum(['IN_APP', 'WHATSAPP', 'EMAIL'])).min(1),
+      reminderChannels: z.array(z.enum(['IN_APP', 'WHATSAPP', 'EMAIL', 'SMS'])).min(1),
       reminderMaxAttempts: z.number().int().min(1).max(5),
     }).partial().parse(value);
     // A new due day applies to NEW fee plans only; existing installments keep their stored due dates.
     Object.assign(value, fin);
   }
   if (key === 'assistant') Object.assign(value, z.object({ enabled: z.boolean(), hourlyLimitPerUser: z.number().int().min(1).max(200), dailyLimit: z.number().int().min(10).max(20000) }).parse(value));
+  if (key === 'insights') Object.assign(value, z.object({
+    atRiskAttendance: z.number().min(1).max(100), atRiskAttendanceDrop: z.number().min(1).max(100), atRiskOverdueDays: z.number().int().min(1).max(365),
+    atRiskMarksPct: z.number().min(1).max(100), atRiskMinSignals: z.number().int().min(1).max(5),
+  }).parse(value));
+  if (key === 'checkin') Object.assign(value, z.object({
+    captureLocation: z.boolean(), earliestTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM'), latestTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM'),
+    unusualMinutes: z.number().int().min(15).max(600), defaultRadiusM: z.number().int().min(50).max(20000), manualRepeatCount: z.number().int().min(2).max(14),
+  }).parse(value));
   if (key === 'recruitment') {
     Object.assign(value, z.object({ careersPageEnabled: z.boolean(), aiCvScreeningEnabled: z.boolean() }).parse(value));
     if (value.aiCvScreeningEnabled !== !!(before as any).aiCvScreeningEnabled && !req.user!.roles.includes('super_admin')) throw forbidden('Only a Super Administrator can change AI screening of CVs.');
@@ -429,7 +449,7 @@ r.get('/templates', can('notifications:manage', 'settings:manage'), ah(async (_r
   res.json({ items: await prisma.notificationTemplate.findMany({ orderBy: { key: 'asc' } }) });
 }));
 r.patch('/templates/:id', can('notifications:manage'), ah(async (req, res) => {
-  const d = z.object({ name: z.string().optional(), subject: z.string().nullable().optional(), body: z.string().optional(), waTemplateName: z.string().nullable().optional(), waLanguage: z.string().optional(), channels: z.array(z.enum(['IN_APP', 'EMAIL', 'WHATSAPP'])).optional(), isActive: z.boolean().optional() }).parse(req.body);
+  const d = z.object({ name: z.string().optional(), subject: z.string().nullable().optional(), body: z.string().optional(), waTemplateName: z.string().nullable().optional(), waLanguage: z.string().optional(), channels: z.array(z.enum(['IN_APP', 'EMAIL', 'WHATSAPP', 'SMS'])).optional(), isActive: z.boolean().optional() }).parse(req.body);
   const before = await prisma.notificationTemplate.findUniqueOrThrow({ where: { id: req.params.id } });
   const t = await atomic(async (tx) => {
     const t = await tx.notificationTemplate.update({ where: { id: req.params.id }, data: { ...d, version: { increment: 1 } } });

@@ -24,7 +24,8 @@ function MyCheckIn() {
   const point = useGet<any>(pointCode ? `/checkin/points/resolve?code=${encodeURIComponent(pointCode)}` : null, { retry: false });
   const [manual, setManual] = useState<'' | 'ONLINE' | 'OFFLINE'>('');
   const [note, setNote] = useState('');
-  const checkIn = useMut((body: any) => api('/checkin', { body }), { success: 'Checked in', invalidate: ['/checkin'], onSuccess: () => { setManual(''); setNote(''); if (pointCode) { sp.delete('point'); setSp(sp, { replace: true }); } } });
+  // Location only when Settings → Check-in asks for it, and only for classes at the academy.
+  const checkIn = useMut(async (body: any) => api('/checkin', { body: me.data?.captureLocation && body.mode === 'OFFLINE' ? { ...body, ...(await currentLocation()) } : body }), { success: 'Checked in', invalidate: ['/checkin'], onSuccess: () => { setManual(''); setNote(''); if (pointCode) { sp.delete('point'); setSp(sp, { replace: true }); } } });
   const checkOut = useMut(() => api('/checkin/checkout', { body: {} }), { success: 'Checked out', invalidate: ['/checkin'] });
   if (me.isLoading || !me.data) return <PageLoader />;
   const t = me.data.todayCheckIn;
@@ -50,6 +51,7 @@ function MyCheckIn() {
         ) : (
           <div className="space-y-4">
             <p className="text-sm text-slate-600">For a class in the academy, scan the <b>check-in QR code</b> with your phone camera. For an online class, check in here.</p>
+            {me.data.captureLocation && <p className="rounded bg-sky-50 p-2 text-xs text-sky-800">For classes at the academy, your phone's location is recorded once with your check-in so Admin can review unusual check-ins. Online check-ins never record a location. You can refuse the browser's location prompt; you can still check in.</p>}
             <div className="flex flex-wrap gap-2">
               <button className="btn-primary py-3" onClick={() => setManual('ONLINE')}><MonitorSmartphone className="h-5 w-5" /> Online class</button>
               <button className="btn-secondary py-3" onClick={() => setManual('OFFLINE')}><LogIn className="h-5 w-5" /> Offline, without the QR</button>
@@ -117,11 +119,72 @@ function QrImage({ url }: { url: string }) {
   return src ? <img src={src} alt="Check-in QR code" className="mx-auto h-64 w-64" /> : <Spinner className="h-6 w-6" />;
 }
 
+/** The phone's location once (resolves to {} when refused, unavailable or slow — check-in never waits long). */
+function currentLocation(): Promise<{ latitude?: number; longitude?: number; accuracyM?: number }> {
+  return new Promise((resolve) => {
+    if (!('geolocation' in navigator)) return resolve({});
+    const done = setTimeout(() => resolve({}), 9000);
+    navigator.geolocation.getCurrentPosition(
+      (p) => { clearTimeout(done); resolve({ latitude: Math.round(p.coords.latitude * 1e5) / 1e5, longitude: Math.round(p.coords.longitude * 1e5) / 1e5, accuracyM: Math.round(p.coords.accuracy) }); },
+      () => { clearTimeout(done); resolve({}); },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+    );
+  });
+}
+
+/** Admin / Academic Manager: unusual check-ins to review (Faculty module 2 AI feature, plain rules). */
+function Review() {
+  const [range, setRange] = useState({ from: '', to: '' });
+  const { data, isLoading } = useGet<any>(`/checkin/flags${qs({ from: range.from || undefined, to: range.to || undefined })}`);
+  const [open, setOpen] = useState<any>(null);
+  const [note, setNote] = useState('');
+  const review = useMut((decision: 'OK' | 'FOLLOW_UP') => api(`/checkin/${open.id}/review`, { body: { decision, note: note.trim() || undefined } }), { success: 'Review saved', invalidate: ['/checkin/flags', '/administration'], onSuccess: () => { setOpen(null); setNote(''); } });
+  if (isLoading || !data) return <PageLoader />;
+  return (
+    <div className="space-y-4">
+      <Card title={`Unusual check-ins · ${data.pending} to review`} actions={<div className="flex gap-2"><Input type="date" value={range.from || data.from} onChange={(e) => setRange({ ...range, from: e.target.value })} /><Input type="date" value={range.to || data.to} onChange={(e) => setRange({ ...range, to: e.target.value })} /></div>} bodyClass="p-0">
+        <p className="px-5 py-3 text-xs text-slate-500">Flagged when someone checks in outside {data.settings.earliestTime}–{data.settings.latestTime}, more than {data.settings.unusualMinutes} minutes from their usual time, away from the check-in point (when locations are recorded), or manually without the QR {data.settings.manualRepeatCount}+ times in 14 days. A flag is a question, not a finding: record what you found.</p>
+        {data.items.length ? (
+          <table className="min-w-full divide-y divide-slate-100 text-sm">
+            <thead className="bg-slate-50"><tr><th className="th">Date</th><th className="th">Staff</th><th className="th">Check-in</th><th className="th">Why flagged</th><th className="th">Review</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">{data.items.map((c: any) => (
+              <tr key={c.id}>
+                <td className="td">{dayLabel(c.date)}</td><td className="td font-medium">{c.user?.name}</td><td className="td">{time(c.checkInAt)} · {methodLabel(c)}</td>
+                <td className="td">{c.flags.map((f: any) => <p key={f.code} className="text-amber-800">⚑ {f.message}</p>)}</td>
+                <td className="td">{c.review ? <span className="text-xs"><Badge status={c.review.decision === 'OK' ? 'APPROVED' : 'PENDING'}>{c.review.decision === 'OK' ? 'OK' : 'Follow up'}</Badge> {c.review.reviewedBy}{c.review.note ? ` · ${c.review.note}` : ''}</span> : <button className="btn-secondary btn-sm" onClick={() => { setOpen(c); setNote(''); }}>Review</button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ) : <Empty title="Nothing unusual in this period" />}
+      </Card>
+      <Modal open={!!open} onClose={() => setOpen(null)} title={open ? `Review · ${open.user?.name} · ${dayLabel(open.date)}` : ''} footer={<><button className="btn-secondary" disabled={review.isPending} onClick={() => review.mutate('OK')}>It's fine</button><button className="btn-primary" disabled={review.isPending || note.trim().length < 3} onClick={() => review.mutate('FOLLOW_UP')}>Follow up</button></>}>
+        {open && <div className="space-y-3 text-sm">{open.flags.map((f: any) => <p key={f.code}>⚑ {f.message}</p>)}{open.note && <p className="text-slate-600">Their note: {open.note}</p>}<Textarea label="Note (required to follow up)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} /><p className="text-xs text-slate-500">The review is saved with your name and cannot be changed.</p></div>}
+      </Modal>
+    </div>
+  );
+}
+
+function PointPlace({ p, onClose }: { p: any; onClose: () => void }) {
+  const [f, setF] = useState({ latitude: p.latitude ?? '', longitude: p.longitude ?? '', radiusM: p.radiusM ?? '' });
+  const [busy, setBusy] = useState(false);
+  const save = useMut(() => api(`/checkin/points/${p.id}`, { method: 'PATCH', body: { latitude: f.latitude === '' ? null : Number(f.latitude), longitude: f.longitude === '' ? null : Number(f.longitude), radiusM: f.radiusM === '' ? null : Number(f.radiusM) } }), { success: 'Location saved', invalidate: ['/checkin/points'], onSuccess: onClose });
+  return (
+    <Modal open onClose={onClose} title={`Location · ${p.name}`} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate(undefined)}>Save</button></>}>
+      <div className="space-y-3">
+        <p className="text-sm text-slate-600">Used only to flag check-ins made far from this point (when Settings → Check-in records locations). Stand at the point and tap the button, or type the coordinates.</p>
+        <button className="btn-secondary btn-sm" disabled={busy} onClick={async () => { setBusy(true); const l = await currentLocation(); setBusy(false); if (l.latitude != null) setF({ ...f, latitude: l.latitude, longitude: l.longitude! }); }}>{busy ? 'Finding…' : 'Use my current location'}</button>
+        <div className="grid gap-3 sm:grid-cols-3"><Input label="Latitude" value={f.latitude} onChange={(e) => setF({ ...f, latitude: e.target.value })} /><Input label="Longitude" value={f.longitude} onChange={(e) => setF({ ...f, longitude: e.target.value })} /><Input label="Radius (m)" type="number" value={f.radiusM} onChange={(e) => setF({ ...f, radiusM: e.target.value })} placeholder="300" /></div>
+      </div>
+    </Modal>
+  );
+}
+
 /** Admin / Academic Manager: check-in points and their printable QR codes. */
 function Points() {
   const { data, isLoading } = useGet<any>('/checkin/points');
   const [name, setName] = useState('');
   const [show, setShow] = useState<any>(null);
+  const [place, setPlace] = useState<any>(null);
   const add = useMut(() => api('/checkin/points', { body: { name } }), { success: 'Check-in point added', invalidate: ['/checkin/points'], onSuccess: (p: any) => { setName(''); setShow(p); } });
   const patch = useMut(({ id, ...body }: any) => api(`/checkin/points/${id}`, { method: 'PATCH', body }), { success: 'Saved', invalidate: ['/checkin/points'], onSuccess: (p: any) => show && show.id === p.id && setShow(p) });
   if (isLoading || !data) return <PageLoader />;
@@ -147,6 +210,7 @@ function Points() {
                   <td className="td">{p._count?.checkIns ?? 0}</td>
                   <td className="td space-x-1 whitespace-nowrap text-right">
                     {p.isActive && <button className="btn-ghost btn-sm" onClick={() => setShow(p)}><QrCode className="h-4 w-4" /> QR code</button>}
+                    <button className="btn-ghost btn-sm" onClick={() => setPlace(p)}>{p.latitude != null ? 'Location ✓' : 'Set location'}</button>
                     <button className="btn-ghost btn-sm" onClick={() => patch.mutate({ id: p.id, isActive: !p.isActive })}>{p.isActive ? 'Deactivate' : 'Activate'}</button>
                   </td>
                 </tr>
@@ -155,6 +219,7 @@ function Points() {
           </table>
         ) : <Empty title="No check-in points yet" />}
       </Card>
+      {place && <PointPlace p={place} onClose={() => setPlace(null)} />}
       <Modal open={!!show} onClose={() => setShow(null)} title={show ? `Check-in QR · ${show.name}` : ''}
         footer={show && <>
           <button className="btn-ghost" onClick={() => { if (window.confirm('Issue a new QR code? The printed QR for this point will stop working.')) patch.mutate({ id: show.id, newCode: true }); }}><RefreshCw className="h-4 w-4" /> New code</button>
@@ -175,14 +240,15 @@ function Points() {
 
 export default function CheckIn() {
   const access = useGet<any>('/checkin/access', { staleTime: 60_000 });
-  const [tab, setTab] = useState<'me' | 'report' | 'points'>('me');
+  const [tab, setTab] = useState<'me' | 'report' | 'review' | 'points'>('me');
   const manage = !!access.data?.manage;
   return (
     <div>
       <PageHeader title="Check-in" subtitle="Teachers check in once a day: scan the QR code for classes at the academy, or check in here for online classes." />
-      {manage && <Tabs value={tab} onChange={setTab} tabs={[{ key: 'me', label: 'My check-in' }, { key: 'report', label: 'Staff check-ins' }, { key: 'points', label: 'QR check-in points' }]} />}
+      {manage && <Tabs value={tab} onChange={setTab} tabs={[{ key: 'me', label: 'My check-in' }, { key: 'report', label: 'Staff check-ins' }, { key: 'review', label: 'For review' }, { key: 'points', label: 'QR check-in points' }]} />}
       {tab === 'me' && <MyCheckIn />}
       {manage && tab === 'report' && <DailyReport />}
+      {manage && tab === 'review' && <Review />}
       {manage && tab === 'points' && <Points />}
     </div>
   );

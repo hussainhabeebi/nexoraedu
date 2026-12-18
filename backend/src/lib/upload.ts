@@ -9,6 +9,7 @@ import type { Response } from 'express';
 import { config } from '../config';
 import { badRequest } from './http';
 import { getFile, isStoredName, putFile } from './files';
+import { recordFileCheck } from './fileQuality';
 
 const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
 const EXT: Record<string, string> = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
@@ -52,6 +53,7 @@ export function verifyUploads(req: any, _res: any, next: (e?: unknown) => void) 
       await putFile(name, new Uint8Array(f.buffer), f.mimetype);
       f.filename = name;
       f.path = name;
+      await recordFileCheck(name, f.buffer, f.mimetype);
     }),
   ).then(() => next(), next);
 }

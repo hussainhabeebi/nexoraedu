@@ -58,7 +58,7 @@ describe('fee plans with the due day switched on', () => {
   it('settings: only 1–28 or null are accepted', async () => {
     expect((await setFinance({ dueDayOfMonth: 31 })).status).toBe(422);
     expect((await setFinance({ dueDayOfMonth: 0 })).status).toBe(422);
-    expect((await setFinance({ reminderChannels: ['SMS'] })).status).toBe(422);
+    expect((await setFinance({ reminderChannels: ['FAX'] })).status).toBe(422);
   });
 
   it('new plans use the 10th and record it; existing plans keep their dates; reconciliation stays clean', async () => {
