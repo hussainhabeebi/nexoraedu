@@ -56,7 +56,7 @@ export async function seedReference(prisma: PrismaClient) {
     ['user.welcome', 'Staff welcome', 'Your Nexora portal account', 'Hi {{name}}, your Nexora staff account (username {{username}}) is ready. Set your password with this single-use link, valid {{hours}} hours: {{link}}. Administrative roles will then set up an authenticator app.'],
   ];
   for (const [key, name, subject, body] of T) {
-    await prisma.notificationTemplate.upsert({ where: { key }, create: { key, name, subject, body, channels: key.startsWith('timetable') || key === 'assignment.created' ? ['IN_APP'] : ['admission.confirmed', 'user.welcome', 'auth.password_reset'].includes(key) ? ['EMAIL', 'WHATSAPP'] : ['IN_APP', 'EMAIL', 'WHATSAPP'] }, update: {} });
+    await prisma.notificationTemplate.upsert({ where: { key }, create: { key, name, subject, body, channels: key.startsWith('timetable') || key === 'assignment.created' ? ['IN_APP'] : ['admission.confirmed', 'user.welcome', 'auth.password_reset'].includes(key) ? ['EMAIL', 'WHATSAPP'] : key.startsWith('fee.reminder_') ? ['IN_APP', 'EMAIL', 'WHATSAPP', 'SMS'] : ['IN_APP', 'EMAIL', 'WHATSAPP'] }, update: {} });
   }
 
   // Approval workflows (SRS §22)

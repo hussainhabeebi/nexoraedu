@@ -15,6 +15,7 @@ import { getSettings } from '../lib/settings';
 import { toCalendarDate, zonedTimeToUtc } from '../lib/caldate';
 import { normalizeEmail, normalizePhone } from '../lib/util';
 import { emailProvider, sendEmail } from './notify';
+import { sendSms, smsProblem, smsProvider, smsReady } from './sms';
 
 export const OUTCOMES = {
   INTERESTED: { label: 'Interested', connected: true },
@@ -121,9 +122,9 @@ export const leadVars = (lead: { name: string; course?: { name: string } | null 
 export const addressFor = (channel: string, lead: { email: string | null; phone: string }) =>
   channel === 'EMAIL' ? normalizeEmail(lead.email) : lead.phone ? normalizePhone(lead.phone) : null;
 
-/** SMS provider: none is configured yet. Kept behind this one function so a provider can be added without other changes. */
-export const textProvider = (): string | null => process.env.SMS_PROVIDER || null;
-export const channelReady = (channel: string) => (channel === 'EMAIL' ? !!emailProvider() : !!textProvider());
+/** SMS provider (services/sms.ts: Twilio or MSG91), or null when text messages cannot be sent. */
+export const textProvider = (): string | null => (smsReady() ? smsProvider() : null);
+export const channelReady = (channel: string) => (channel === 'EMAIL' ? !!emailProvider() : smsReady());
 
 const sign = (id: string) => crypto.createHmac('sha256', config.jwtSecret || 'unset').update(`optout:${id}`).digest('base64url').slice(0, 32);
 export const verifyUnsubscribe = (id: string, sig: string) => {
@@ -150,8 +151,12 @@ export async function deliver(m: SalesMessage) {
       await prisma.lead.update({ where: { id: m.leadId }, data: { lastActivityAt: new Date() } });
       return sent;
     }
-    if (!textProvider()) return done('SKIPPED', { error: 'No text-message (SMS) provider is set up yet' });
-    return done('SKIPPED', { error: `Text provider "${textProvider()}" is not supported yet` });
+    if (!smsReady()) return done('SKIPPED', { error: smsProblem() ?? 'Text messages are not set up' });
+    const r = await sendSms(m.toAddress, m.body);
+    const sent = await done('SENT', { providerRef: r.id });
+    await prisma.leadActivity.create({ data: { leadId: m.leadId, type: 'SMS', direction: 'OUTBOUND', content: m.body.slice(0, 5000), userId: m.sentById, meta: { salesMessageId: m.id, aiDrafted: m.aiDrafted } } });
+    await prisma.lead.update({ where: { id: m.leadId }, data: { lastActivityAt: new Date() } });
+    return sent;
   } catch (e: any) {
     const err = String(e?.message ?? e).slice(0, 300);
     // Retried by the worker up to three times, then left as FAILED.

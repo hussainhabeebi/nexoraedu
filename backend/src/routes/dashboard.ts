@@ -337,6 +337,11 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
         .map((l) => ({ Staff: l.user.name, Department: l.user.department?.name ?? '', Type: (LEAVE_TYPES as any)[l.type]?.label ?? l.type, From: l.fromDate, To: l.toDate, Days: l.days, Status: l.status, Reason: l.reason }));
     },
   },
+  'students-at-risk': {
+    title: 'Students at risk (attendance, fees and marks together; current)', perm: ['academics:manage', 'students:manage'], noDates: true,
+    columns: ['Course', 'Batch', 'ID', 'Student', 'Signals', 'Attendance', 'Attendance trend', 'Fees overdue', 'Internal marks', 'Flags'],
+    run: async () => (await import('../services/insights')).studentsAtRisk(),
+  },
   'recruitment-pipeline': {
     title: 'Recruitment pipeline (applicants by stage, current)', perm: ['hr:read', 'hr:manage'], noDates: true,
     columns: ['Opening', 'Department', 'Status', 'Vacancies', 'Applicants', 'Open applicants', 'Applied', 'Screening', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected', 'Withdrawn'],
@@ -369,7 +374,7 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
     run: async ({ from, to }) => (await import('./sales')).salesReport(from, to).then((r) => r.rows),
   },
   'documents-pending': {
-    title: 'Student documents pending', perm: ['documents:verify', 'students:manage'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
+    title: 'Student documents pending', perm: ['documents:verify', 'students:manage'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected', 'Possibly unreadable'],
     run: async () => pendingDocuments(),
   },
 };
@@ -378,16 +383,23 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
 export async function pendingDocuments() {
   const [types, students] = await Promise.all([
     prisma.masterItem.findMany({ where: { type: 'document_type', isActive: true } }),
-    prisma.student.findMany({ where: { status: { in: ['ADMITTED', 'ACTIVE'] } }, include: { documents: { select: { type: true, status: true } }, course: { select: { name: true } }, batch: { select: { code: true } } }, orderBy: { fullName: 'asc' } }),
+    prisma.student.findMany({ where: { status: { in: ['ADMITTED', 'ACTIVE'] } }, include: { documents: { select: { type: true, status: true, storagePath: true } }, course: { select: { name: true } }, batch: { select: { code: true } } }, orderBy: { fullName: 'asc' } }),
   ]);
   const label = (code: string) => types.find((t) => t.code === code)?.label ?? code;
+  // Possibly unreadable: file-quality flags recorded at upload (no document leaves the server).
+  const names = students.flatMap((s) => s.documents.filter((d) => d.status !== 'REJECTED').map((d) => d.storagePath));
+  const checks = new Map<string, string[]>();
+  for (let i = 0; i < names.length; i += 80) { // D1: at most 100 bound parameters per query
+    for (const c of await prisma.fileCheck.findMany({ where: { storageName: { in: names.slice(i, i + 80) } } })) if (Array.isArray(c.flags) && c.flags.length) checks.set(c.storageName, c.flags as string[]);
+  }
   const mandatory = types.filter((t) => (t.meta as any)?.mandatory);
   return students.map((s) => {
     const missing = mandatory.filter((m) => !s.documents.some((d) => d.type === m.code && d.status !== 'REJECTED')).map((m) => m.label);
     const pending = s.documents.filter((d) => d.status === 'PENDING').map((d) => label(d.type));
     const rejected = s.documents.filter((d) => d.status === 'REJECTED' && !s.documents.some((x) => x.type === d.type && x.status !== 'REJECTED')).map((d) => label(d.type));
-    return { Course: s.course.name, Batch: s.batch?.code ?? '', ID: s.studentCode, Student: s.fullName, Missing: missing.join(', '), 'Awaiting verification': pending.join(', '), Rejected: rejected.join(', '), _studentId: s.id };
-  }).filter((r) => r.Missing || r['Awaiting verification'] || r.Rejected);
+    const unreadable = s.documents.filter((d) => d.status !== 'REJECTED' && checks.has(d.storagePath)).map((d) => `${label(d.type)} (${checks.get(d.storagePath)![0]})`);
+    return { Course: s.course.name, Batch: s.batch?.code ?? '', ID: s.studentCode, Student: s.fullName, Missing: missing.join(', '), 'Awaiting verification': pending.join(', '), Rejected: rejected.join(', '), 'Possibly unreadable': unreadable.join('; '), _studentId: s.id };
+  }).filter((r) => r.Missing || r['Awaiting verification'] || r.Rejected || r['Possibly unreadable']);
 }
 
 r.get('/reports', can('reports:read'), ah(async (req, res) => {

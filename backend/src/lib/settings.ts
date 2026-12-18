@@ -81,6 +81,18 @@ export const DEFAULT_SETTINGS = {
    */
   assistant: { enabled: true, hourlyLimitPerUser: 30, dailyLimit: 1000 },
   /**
+   * Check-in review (Faculty module 2). captureLocation: ask the phone for its location at check-in (off by default;
+   * staff are told on the page). Times are "HH:MM" in the academy zone. unusualMinutes: how far from a person's usual
+   * check-in time counts as unusual. defaultRadiusM: allowed distance from a check-in point that has no radius.
+   */
+  /**
+   * Advanced flags (phase 7). Students at risk: flagged when at least atRiskMinSignals of these hold — attendance
+   * below atRiskAttendance %, attendance down atRiskAttendanceDrop points in 14 days, fees overdue more than
+   * atRiskOverdueDays, internal marks below atRiskMarksPct %, or two missed assessments. Tune after a term of data.
+   */
+  insights: { atRiskAttendance: 75, atRiskAttendanceDrop: 15, atRiskOverdueDays: 30, atRiskMarksPct: 40, atRiskMinSignals: 2 },
+  checkin: { captureLocation: false, earliestTime: '06:30', latestTime: '20:00', unusualMinutes: 90, defaultRadiusM: 300, manualRepeatCount: 3 },
+  /**
    * Recruitment (client document §5). careersPageEnabled: the public careers page and application form.
    * aiCvScreeningEnabled: AI reads applicants' CV text (contact details masked) to suggest a fit. Off until the
    * data-privacy review is done (§8); only a Super Administrator can change it. The rule-based match is always on.

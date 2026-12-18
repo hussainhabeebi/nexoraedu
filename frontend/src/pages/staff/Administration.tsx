@@ -55,8 +55,9 @@ function Overview({ go }: { go: (t: Tab) => void }) {
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Link to="/staff/approvals"><Stat label="Awaiting my approval" value={a.awaitingMe} hint={a.awaitingMeHigh ? `${a.awaitingMeHigh} high urgency` : `${a.pending} pending in all`} tone={a.awaitingMeHigh ? 'rose' : 'brand'} icon={<CheckSquare className="h-5 w-5" />} /></Link>
-        {data.documents && <button className="text-left" onClick={() => go('documents')}><Stat label="Students with document gaps" value={data.documents.students} hint={`${data.documents.missing} missing · ${data.documents.awaitingVerification} to verify`} tone={data.documents.students ? 'amber' : 'green'} icon={<FileWarning className="h-5 w-5" />} /></button>}
+        {data.documents && <button className="text-left" onClick={() => go('documents')}><Stat label="Students with document gaps" value={data.documents.students} hint={`${data.documents.missing} missing · ${data.documents.awaitingVerification} to verify${data.documents.possiblyUnreadable ? ` · ${data.documents.possiblyUnreadable} possibly unreadable` : ''}`} tone={data.documents.students ? 'amber' : 'green'} icon={<FileWarning className="h-5 w-5" />} /></button>}
         {data.clashes && <button className="text-left" onClick={() => go('clashes')}><Stat label="Timetable clashes (30 days)" value={data.clashes.total} hint={data.clashes.high ? `${data.clashes.high} serious` : 'Batches and teachers'} tone={data.clashes.high ? 'rose' : data.clashes.total ? 'amber' : 'green'} icon={<CalendarX2 className="h-5 w-5" />} /></button>}
+        {data.checkIns && <Link to="/staff/check-in"><Stat label="Unusual check-ins (14 days)" value={data.checkIns.toReview} hint={`${data.checkIns.flagged} flagged · open Check-in → For review`} tone={data.checkIns.toReview ? 'amber' : 'green'} icon={<ShieldAlert className="h-5 w-5" />} /></Link>}
         {data.unusual && <button className="text-left" onClick={() => go('activity')}><Stat label="Unusual activity (7 days)" value={data.unusual.flagged} hint={`${data.unusual.failedLogins} sign-in names with repeated failures`} tone={data.unusual.flagged || data.unusual.failedLogins ? 'rose' : 'green'} icon={<ShieldAlert className="h-5 w-5" />} /></button>}
       </div>
       <Card title="Approval queue by type" actions={<Link to="/staff/approvals" className="text-sm text-brand-700">Open queue</Link>} bodyClass="p-0">
@@ -90,19 +91,20 @@ function Clashes() {
 
 function Documents() {
   const { data, isLoading } = useGet<any>('/dashboard/reports/documents-pending');
+  const older = useMut(() => api('/administration/documents/check-files', { body: {} }), { success: (r: any) => `Checked ${r.checked} files: ${r.flagged} flagged${r.missingFiles ? `, ${r.missingFiles} missing` : ''}${r.remaining ? `; ${r.remaining} left — run again` : ''}`, invalidate: ['/dashboard/reports/documents-pending', '/administration'] });
   if (isLoading || !data) return <PageLoader />;
   const rows: any[] = data.rows;
   return (
-    <Card title={`Students with documents missing, waiting or rejected · ${rows.length}`} actions={<Link to="/staff/documents" className="text-sm text-brand-700">Verify documents</Link>} bodyClass="p-0">
+    <Card title={`Students with documents missing, waiting or rejected · ${rows.length}`} actions={<div className="flex items-center gap-3"><button className="btn-secondary btn-sm" disabled={older.isPending} onClick={() => older.mutate(undefined)}>Check older uploads</button><Link to="/staff/documents" className="text-sm text-brand-700">Verify documents</Link></div>} bodyClass="p-0">
       {rows.length ? (
         <div className="max-h-[65vh] overflow-auto">
           <table className="min-w-full divide-y divide-slate-100">
-            <thead className="sticky top-0 bg-slate-50"><tr>{['Course', 'Batch', 'Student', 'Missing', 'Awaiting verification', 'Rejected'].map((c) => <th key={c} className="th">{c}</th>)}</tr></thead>
-            <tbody className="divide-y divide-slate-100">{rows.map((r) => <tr key={r._studentId}><td className="td">{r.Course}</td><td className="td">{r.Batch}</td><td className="td"><Link className="text-brand-700" to={`/staff/students/${r._studentId}`}>{r.Student}</Link> <span className="text-xs text-slate-500">{r.ID}</span></td><td className="td text-rose-700">{cell(r.Missing)}</td><td className="td">{cell(r['Awaiting verification'])}</td><td className="td">{cell(r.Rejected)}</td></tr>)}</tbody>
+            <thead className="sticky top-0 bg-slate-50"><tr>{['Course', 'Batch', 'Student', 'Missing', 'Awaiting verification', 'Rejected', 'Possibly unreadable'].map((c) => <th key={c} className="th">{c}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">{rows.map((r) => <tr key={r._studentId}><td className="td">{r.Course}</td><td className="td">{r.Batch}</td><td className="td"><Link className="text-brand-700" to={`/staff/students/${r._studentId}`}>{r.Student}</Link> <span className="text-xs text-slate-500">{r.ID}</span></td><td className="td text-rose-700">{cell(r.Missing)}</td><td className="td">{cell(r['Awaiting verification'])}</td><td className="td">{cell(r.Rejected)}</td><td className="td text-amber-800">{cell(r['Possibly unreadable'])}</td></tr>)}</tbody>
           </table>
         </div>
       ) : <Empty title="Every current student has the required documents" />}
-      <p className="p-4 text-xs text-slate-500">Missing documents are checked against the required document types in Settings. Whether an uploaded file is readable is checked by the person verifying it; no document is sent to AI.</p>
+      <p className="p-4 text-xs text-slate-500">Missing documents are checked against the required document types in Settings. "Possibly unreadable" comes from simple checks on the file itself (very small or low-resolution images, password-protected or cut-off PDFs) made when it is uploaded; the person verifying still opens every document. No document is sent to AI.</p>
     </Card>
   );
 }

@@ -31,10 +31,11 @@ export const REPORT_COLUMNS: Record<string, string[]> = {
   'emi-due': ['Course', 'Batch', 'ID', 'Student', 'Due date', 'Amount', 'Paid', 'Balance', 'Status'],
   'expenses': ['Number', 'Date', 'Category', 'Payee', 'Amount', 'Mode', 'Status', 'Description'],
   'staff-leave': ['Staff', 'Department', 'Type', 'From', 'To', 'Days', 'Status', 'Reason'],
+  'students-at-risk': ['Course', 'Batch', 'ID', 'Student', 'Signals', 'Attendance', 'Attendance trend', 'Fees overdue', 'Internal marks', 'Flags'],
   'recruitment-pipeline': ['Opening', 'Department', 'Status', 'Vacancies', 'Applicants', 'Open applicants', 'Applied', 'Screening', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected', 'Withdrawn'],
   'staff-hr-attendance': ['Staff', 'Department', 'Working days', 'Present', 'Late', 'Paid leave', 'Unpaid leave', 'Missed check-in', 'Flags'],
   'sales-callers': ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
-  'documents-pending': ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
+  'documents-pending': ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected', 'Possibly unreadable'],
 };
 
 export const FILTER_OPS = ['equals', 'contains', 'less_than', 'greater_than', 'at_most', 'at_least'] as const;

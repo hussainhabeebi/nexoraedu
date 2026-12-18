@@ -29,6 +29,7 @@ import { background } from '../lib/background';
 import { aiConfigured } from '../services/chatbot/claude';
 import { emailProvider, notifyRole, sendEmail } from '../services/notify';
 import { EMPLOYMENT_TYPES } from '../services/hr';
+import { createUserAccount, newUserSchema } from './admin';
 import {
   CLOSED_STAGES, INTERVIEW_MODES, INTERVIEW_STATUSES, OPENING_STATUSES, RECOMMENDATIONS, SOURCES, STAGES, STAGE_LABELS,
   aiInvite, aiScreen, fillName, listOf, ruleInvite, ruleScreen, stageChangeProblem, type Stage,
@@ -120,7 +121,8 @@ const openingCreate = openingFields.partial().required({ title: true, descriptio
 const openingUpdate = openingFields.partial();
 
 async function stageCounts(openingIds: string[]) {
-  const rows = await prisma.jobApplicant.groupBy({ by: ['openingId', 'stage'], where: { openingId: { in: openingIds } }, _count: { _all: true } });
+  // D1 allows at most 100 bound parameters, so many openings are counted together and filtered here.
+  const rows = await prisma.jobApplicant.groupBy({ by: ['openingId', 'stage'], ...(openingIds.length <= 80 && { where: { openingId: { in: openingIds } } }), _count: { _all: true } });
   const m = new Map<string, Record<string, number>>();
   for (const x of rows) { const c = m.get(x.openingId) ?? {}; c[x.stage] = x._count._all; m.set(x.openingId, c); }
   return m;
@@ -395,6 +397,28 @@ r.post('/interviews/:id/invite-send', MANAGE, ah(async (req, res) => {
     throw badRequest(`The e-mail could not be sent (${error}). Nothing was sent; try again or send it yourself and record it as sent.`);
   }
   res.json({ sent: true, channel: d.channel });
+}));
+
+// ───────────── Hired → staff account ─────────────
+
+// Admin creates the staff account for a hired applicant: same rules as Users & roles (activation link, no password,
+// privileged roles wait for approval), plus an HR record with the job's employment type and joining date.
+r.post('/applicants/:id/create-account', can('users:manage'), ah(async (req, res) => {
+  const a = await prisma.jobApplicant.findUnique({ where: { id: String(req.params.id) }, include: { opening: true } });
+  if (!a) throw notFound('Applicant not found');
+  if (a.stage !== 'HIRED') throw badRequest('Move the applicant to Hired first.');
+  if (a.hiredUserId) throw conflict('A staff account has already been created for this applicant.');
+  const d = newUserSchema().pick({ username: true, roles: true, departmentId: true, designation: true, joiningDate: true }).extend({ email: z.string().email().optional() }).parse(req.body);
+  const email = d.email || a.email;
+  if (!email) throw badRequest('Give an e-mail address for the account (the activation link is sent there).');
+  const joining = d.joiningDate ?? null;
+  const tz = (await getSettings()).academy.timeZone || 'Asia/Kolkata';
+  const out = await createUserAccount(req, { name: a.name, email, username: d.username, phone: a.phone ?? undefined, designation: d.designation ?? a.opening.title, departmentId: d.departmentId ?? null, joiningDate: joining, roles: d.roles }, async (tx, userId) => {
+    await tx.jobApplicant.update({ where: { id: a.id }, data: { hiredUserId: userId } });
+    await tx.staffRecord.create({ data: { userId, employmentType: a.opening.employmentType, contractStart: joining ? new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(joining) : null } });
+    await audit(tx, req, 'HIRE_ACCOUNT', 'job_applicant', a.id, null, { userId, roles: d.roles });
+  });
+  res.status(201).json(out);
 }));
 
 // ───────────── Export ─────────────

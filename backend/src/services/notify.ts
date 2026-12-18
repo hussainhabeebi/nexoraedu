@@ -3,13 +3,14 @@
  * Template-based (FR-NTF-02) and every send is logged with status (FR-NTF-03).
  */
 import nodemailer, { type Transporter } from 'nodemailer';
+import { sendSms } from './sms';
 import { prisma } from '../lib/prisma';
 import { config } from '../config';
 import { render } from '../lib/util';
 import { sendWhatsApp } from './chatwoot';
 import { background } from '../lib/background';
 
-export type Channel = 'IN_APP' | 'EMAIL' | 'WHATSAPP';
+export type Channel = 'IN_APP' | 'EMAIL' | 'WHATSAPP' | 'SMS';
 /** SENT; SKIPPED = channel not configured (not retried); NO_ADDRESS = recipient has no address on it; FAILED = retryable. */
 export interface DeliveryResult { status: 'SENT' | 'SKIPPED' | 'NO_ADDRESS' | 'FAILED'; error?: string }
 
@@ -90,6 +91,13 @@ export async function notify(templateKey: string, to: Recipient, vars: Record<st
         }
         const sent = await sendEmail(to.email, subject, body);
         await log(ch, to.email, templateKey, logBody, 'SENT', undefined, sent.id);
+      } else if (ch === 'SMS') {
+        if (!to.phone) {
+          results[ch] = { status: 'NO_ADDRESS' };
+          continue;
+        }
+        const sent = await sendSms(to.phone, body);
+        await log(ch, to.phone, templateKey, logBody, 'SENT', undefined, sent.id);
       } else if (ch === 'WHATSAPP') {
         if (!to.phone) {
           results[ch] = { status: 'NO_ADDRESS' };

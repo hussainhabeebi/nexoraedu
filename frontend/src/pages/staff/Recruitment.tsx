@@ -169,6 +169,8 @@ function OpeningEditor({ meta, o, onClose }: { meta: any; o: any; onClose: () =>
 }
 
 function ApplicantDetail({ id, meta, manage, onClose }: { id: string; meta: any; manage: boolean; onClose: () => void }) {
+  const { can } = useAuth();
+  const [account, setAccount] = useState(false);
   const { data: a, isLoading } = useGet<any>(`/recruitment/applicants/${id}`);
   const [stage, setStage] = useState('');
   const [note, setNote] = useState('');
@@ -226,6 +228,14 @@ function ApplicantDetail({ id, meta, manage, onClose }: { id: string; meta: any;
           {!meta.ai.cvScreening && <p className="mt-3 text-xs text-slate-500">AI screening is off until the data-privacy review is completed (Super Administrator, Settings → Recruitment).</p>}
         </section>
 
+        {a.stage === 'HIRED' && (
+          <section className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm">
+            {a.hiredUserId ? <p>Staff account created. Find it in Users &amp; roles; the HR record is in Staff, leave &amp; payroll.</p> : can('users:manage')
+              ? <div className="flex flex-wrap items-center justify-between gap-2"><p>Hired. Create the staff account: they get an activation link to set their password, and an HR record is started.</p><button className="btn-primary btn-sm" onClick={() => setAccount(true)}>Create staff account</button></div>
+              : <p>Hired. An Admin creates the staff account from this page (Users &amp; roles permission).</p>}
+          </section>
+        )}
+
         {manage && !closed && (
           <section className="rounded-lg border border-slate-200 p-4">
             <h3 className="font-semibold">Move to a stage</h3>
@@ -250,6 +260,31 @@ function ApplicantDetail({ id, meta, manage, onClose }: { id: string; meta: any;
       </div>
       {scheduling && <ScheduleInterview a={a} meta={meta} onClose={() => setScheduling(false)} />}
       {editing && <EditApplicant a={a} onClose={() => setEditing(false)} />}
+      {account && <CreateAccount a={a} onClose={() => setAccount(false)} />}
+    </Modal>
+  );
+}
+
+function CreateAccount({ a, onClose }: { a: any; onClose: () => void }) {
+  const roles = useGet<any>('/admin/roles');
+  const depts = useGet<any>('/admin/departments');
+  const suggested = a.name.toLowerCase().split(' ').filter(Boolean).slice(0, 2).join('.').split('').filter((c: string) => /[a-z0-9.]/.test(c)).join('');
+  const [f, setF] = useState({ username: suggested, email: a.email ?? '', role: 'faculty', departmentId: '', joiningDate: '' });
+  const save = useMut(() => api(`/recruitment/applicants/${a.id}/create-account`, { body: { username: f.username, email: f.email || undefined, roles: [f.role], departmentId: f.departmentId || null, joiningDate: f.joiningDate || null } }), {
+    success: (r: any) => (r.pendingRoles?.length ? 'Account created; the privileged role waits for approval' : 'Account created; activation link sent'), invalidate: ['/recruitment'], onSuccess: onClose,
+  });
+  const roleList: any[] = (roles.data?.items ?? roles.data ?? []).filter((r: any) => !['student', 'parent'].includes(r.key));
+  const deptList: any[] = depts.data?.items ?? depts.data ?? [];
+  return (
+    <Modal open onClose={onClose} title={`Create staff account — ${a.name}`} size="lg" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={save.isPending || f.username.length < 3 || !f.email} onClick={() => save.mutate(undefined)}>Create account</button></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input label="Username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase() })} />
+        <Input label="E-mail (activation link)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+        <Select label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} options={roleList.map((r: any) => ({ value: r.key, label: r.name ?? r.key }))} />
+        <Select label="Department" value={f.departmentId} onChange={(e) => setF({ ...f, departmentId: e.target.value })} placeholder="—" options={deptList.map((d: any) => ({ value: d.id, label: d.name }))} />
+        <Input label="Joining date" type="date" value={f.joiningDate} onChange={(e) => setF({ ...f, joiningDate: e.target.value })} />
+      </div>
+      <p className="mt-3 text-xs text-slate-500">Name, phone and job title come from the application. No password is created; privileged roles need approval, as in Users &amp; roles.</p>
     </Modal>
   );
 }

@@ -1408,6 +1408,10 @@ model CheckInPoint {
   /// Secret code printed in the QR; regenerating it makes old printouts stop working
   code      String         @unique
   isActive  Boolean        @default(true)
+  /// Optional place and radius (metres) for the "far from the check-in point" flag
+  latitude  Float?
+  longitude Float?
+  radiusM   Int?
   checkIns  StaffCheckIn[]
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
@@ -1429,6 +1433,11 @@ model StaffCheckIn {
   checkInAt  DateTime      @default(now())
   checkOutAt DateTime?
   note       String?
+  /// Optional device location (only when Settings → Check-in asks for it)
+  latitude   Float?
+  longitude  Float?
+  accuracyM  Float?
+  review     CheckInReview?
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
@@ -2016,6 +2025,8 @@ model JobApplicant {
   /// { rule: {...}, ai?: {...} } — suggestions only
   screening       Json                   @default("{}")
   notes           String?
+  /// The staff account created for this applicant after hiring
+  hiredUserId     String?
   createdById     String?
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
@@ -2076,4 +2087,32 @@ model ApplicantInterview {
   @@index([applicantId])
   @@index([scheduledAt])
   @@map("applicant_interviews")
+}
+
+/** Admin's review of a flagged check-in (unusual time or place). Append-only. */
+model CheckInReview {
+  id           String       @id @default(cuid())
+  checkInId    String       @unique
+  checkIn      StaffCheckIn @relation(fields: [checkInId], references: [id], onDelete: Restrict)
+  flags        Json         @default("[]")
+  /// OK, FOLLOW_UP
+  decision     String
+  note         String?
+  reviewedById String
+  createdAt    DateTime     @default(now())
+
+  @@map("checkin_reviews")
+}
+
+/** Quality check of an uploaded file (no content leaves the server): flags files that may be unreadable. */
+model FileCheck {
+  storageName String   @id
+  mimeType    String
+  size        Int
+  width       Int?
+  height      Int?
+  flags       Json     @default("[]")
+  checkedAt   DateTime @default(now())
+
+  @@map("file_checks")
 }

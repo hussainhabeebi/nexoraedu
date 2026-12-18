@@ -155,7 +155,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /portal/results': STUDENT, 'GET /portal/certificates': STUDENT, 'GET /portal/certificates/:id/pdf': STUDENT, 'GET /portal/exams': STUDENT,
   // ── Staff check-in (any staff member checks in; Admin / Academic Manager manage) ──
   'GET /checkin/points/resolve': STAFF, 'GET /checkin/me': STAFF, 'POST /checkin': STAFF, 'POST /checkin/checkout': STAFF, 'GET /checkin/access': ALL,
-  'GET /checkin/points': CHECKIN_M, 'POST /checkin/points': CHECKIN_M, 'PATCH /checkin/points/:id': CHECKIN_M, 'GET /checkin/report': CHECKIN_M,
+  'GET /checkin/points': CHECKIN_M, 'POST /checkin/points': CHECKIN_M, 'PATCH /checkin/points/:id': CHECKIN_M, 'GET /checkin/report': CHECKIN_M, 'GET /checkin/flags': CHECKIN_M, 'POST /checkin/:id/review': CHECKIN_M,
   'GET /teaching/lesson-plans': ACD_R, 'POST /teaching/lesson-plans': ACD_F, 'PATCH /teaching/lesson-plans/:id': ACD_F, 'DELETE /teaching/lesson-plans/:id': ACD_F, 'POST /teaching/lesson-plans/draft': ACD_F, 'GET /teaching/options': ACD_R,
   'GET /teaching/daily-updates/prefill': ACD_F, 'PUT /teaching/daily-updates/:date': ACD_F, 'GET /teaching/daily-updates/mine': ACD_F, 'GET /teaching/daily-updates': TEACH_ALL,
   'GET /classwork/roster': ACD_R, 'GET /classwork/practicals': ACD_R, 'POST /classwork/practicals': ACD_F, 'PATCH /classwork/practicals/:id': ACD_F, 'DELETE /classwork/practicals/:id': ACD_F, 'POST /classwork/practicals/suggest': ACD_F,
@@ -184,7 +184,7 @@ const MATRIX: Record<string, Exp> = {
   // unusual activity with the audit log; plain-English questions for every reports:read holder (each report keeps
   // its own permission inside); overview for Admin, Academic Manager and Management.
   'GET /administration/clashes': CHECKIN_M, 'GET /administration/unusual-activity': AUDIT, 'POST /administration/reminders': CHECKIN_M,
-  'POST /administration/ask': STAFF, 'GET /administration/overview': ['sa', 'mgmt', 'admin', 'acad'],
+  'POST /administration/ask': STAFF, 'GET /administration/overview': ['sa', 'mgmt', 'admin', 'acad'], 'POST /administration/documents/check-files': DOCS,
   // HR (client document §5): every staff member sees only their own record and applies for leave; HR and Admin
   // (hr:read / hr:manage) see all records; salaries only with payroll permissions (Admin reads, Finance Manager sets).
   'GET /hr/meta': STAFF, 'PUT /hr/settings': HR, 'GET /hr/me': STAFF, 'PATCH /hr/me': STAFF,
@@ -200,7 +200,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /recruitment/meta': HR, 'GET /recruitment/openings': HR, 'POST /recruitment/openings': HR, 'GET /recruitment/openings/:id': HR, 'PUT /recruitment/openings/:id': HR,
   'GET /recruitment/applicants': HR, 'POST /recruitment/applicants': HR, 'GET /recruitment/applicants/:id': HR, 'PUT /recruitment/applicants/:id': HR, 'GET /recruitment/applicants/:id/cv': HR,
   'POST /recruitment/applicants/:id/stage': HR, 'POST /recruitment/applicants/:id/screen': HR, 'POST /recruitment/applicants/:id/interviews': HR, 'PUT /recruitment/interviews/:id': HR,
-  'POST /recruitment/interviews/:id/invite-draft': HR, 'POST /recruitment/interviews/:id/invite-send': HR, 'GET /recruitment/export': HR,
+  'POST /recruitment/interviews/:id/invite-draft': HR, 'POST /recruitment/interviews/:id/invite-send': HR, 'GET /recruitment/export': HR, 'POST /recruitment/applicants/:id/create-account': USERS_W,
   'GET /assistant/usage': AUDIT, 'GET /assistant/policies': STAFF, 'GET /assistant/policies/:slug': STAFF, 'POST /assistant/policies': HR, 'PUT /assistant/policies/:slug': HR,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
