@@ -72,6 +72,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /public/site': PUBLIC, 'GET /public/courses/:slug': PUBLIC, 'POST /public/enquiry': PUBLIC, 'GET /public/wa-media/:name': PUBLIC, 'GET /public/unsubscribe': PUBLIC, 'POST /public/unsubscribe': PUBLIC, // signed link in sales emails
   // registered broadcast media only (WhatsApp downloads it)
   'POST /public/applications': PUBLIC,
+  'GET /public/careers': PUBLIC, 'POST /public/careers/:id/apply': PUBLIC, // careers page (recruitment)
   'GET /public/applications/status': PUBLIC, 'GET /public/certificates/verify/:code': PUBLIC,
   'POST /webhooks/chatwoot': PUBLIC, 'POST /webhooks/website-leads': PUBLIC, 'POST /webhooks/payment': PUBLIC,
   // ── Administration: Users/Roles (SA CRUD, Mgmt R, Admin CRU; roles/workflows SA only) ──
@@ -195,6 +196,11 @@ const MATRIX: Record<string, Exp> = {
   // AI assistant (client document §7, §8): every staff member asks; answers follow their own permissions inside.
   // Usage review for audit; policy pages are read by all staff and edited by HR (hr:manage).
   'GET /assistant/meta': STAFF, 'POST /assistant/ask': STAFF, 'GET /assistant/history': STAFF, 'POST /assistant/queries/:id/feedback': STAFF, 'GET /assistant/queries/:id/export': STAFF,
+  // Recruitment (client document §5): HR and Admin only; every applicant view is audit-logged.
+  'GET /recruitment/meta': HR, 'GET /recruitment/openings': HR, 'POST /recruitment/openings': HR, 'GET /recruitment/openings/:id': HR, 'PUT /recruitment/openings/:id': HR,
+  'GET /recruitment/applicants': HR, 'POST /recruitment/applicants': HR, 'GET /recruitment/applicants/:id': HR, 'PUT /recruitment/applicants/:id': HR, 'GET /recruitment/applicants/:id/cv': HR,
+  'POST /recruitment/applicants/:id/stage': HR, 'POST /recruitment/applicants/:id/screen': HR, 'POST /recruitment/applicants/:id/interviews': HR, 'PUT /recruitment/interviews/:id': HR,
+  'POST /recruitment/interviews/:id/invite-draft': HR, 'POST /recruitment/interviews/:id/invite-send': HR, 'GET /recruitment/export': HR,
   'GET /assistant/usage': AUDIT, 'GET /assistant/policies': STAFF, 'GET /assistant/policies/:slug': STAFF, 'POST /assistant/policies': HR, 'PUT /assistant/policies/:slug': HR,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
@@ -207,7 +213,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr', assistant: '/assistant' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr', assistant: '/assistant', recruitment: '/recruitment' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

@@ -48,6 +48,7 @@ export const PAGES: AppPage[] = [
   { path: '/staff/my-hr', label: 'My leave & attendance', about: 'apply for leave, leave balance, my attendance, my HR record' },
   { path: '/staff/policies', label: 'Policies & handbook', about: 'HR policies and staff handbook' },
   { path: '/staff/hr', label: 'Staff, leave & payroll', about: 'staff records, staff attendance, leave requests, cover teachers, payroll', perm: ['hr:read', 'hr:manage', 'payroll:read', 'payroll:manage'] },
+  { path: '/staff/recruitment', label: 'Recruitment', about: 'job openings, applicants, CV screening, interview stages and invites', perm: ['hr:read', 'hr:manage'] },
   { path: '/staff/exams', label: 'Exams', about: 'exams and results', perm: ['exams:read'] },
   { path: '/staff/certificates', label: 'Certificates', about: 'certificates', perm: ['exams:read'] },
   { path: '/staff/administration', label: 'Administration', about: 'approvals overview, clashes, unusual activity, reminders', perm: ['users:manage', 'academics:manage', 'audit:read'] },
@@ -58,9 +59,9 @@ export const PAGES: AppPage[] = [
 ];
 
 /** Masks phone numbers, e-mail addresses and long ID numbers before a question leaves the server (linear scans, no regex backtracking). */
-export function redact(q: string) {
+export function redact(q: string, max = 1000) {
   if (typeof q !== 'string') return '';
-  const text = q.slice(0, 1000); // questions are at most 300 characters; the cap keeps the scan bounded
+  const text = q.slice(0, Math.min(Math.max(0, max), 8000)); // questions are at most 300 characters; the cap keeps the scan bounded
   const words = text.split(' ').map((t) => { const at = t.indexOf('@'); return at > 0 && t.indexOf('.', at) > at + 1 ? '[email]' : t; }).join(' ');
   const isDigit = (c: string) => c >= '0' && c <= '9';
   let out = '';

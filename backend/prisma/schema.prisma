@@ -1960,3 +1960,120 @@ model PolicyPage {
 
   @@map("policy_pages")
 }
+
+/** A job opening (recruitment, client document §5). Published OPEN openings appear on the public careers page. */
+model JobOpening {
+  id                 String         @id @default(cuid())
+  title              String
+  department         String?
+  location           String?
+  /// FULL_TIME, PART_TIME, CONTRACT, VISITING
+  employmentType     String         @default("FULL_TIME")
+  description        String
+  /// Required skills or qualifications, one phrase each (used by the rule screening)
+  requirements       Json           @default("[]")
+  niceToHave         Json           @default("[]")
+  minExperienceYears Float          @default(0)
+  vacancies          Int            @default(1)
+  /// DRAFT, OPEN, ON_HOLD, CLOSED
+  status             String         @default("DRAFT")
+  published          Boolean        @default(false)
+  /// "YYYY-MM-DD"
+  closesOn           String?
+  createdById        String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  applicants         JobApplicant[]
+
+  @@index([status, published])
+  @@map("job_openings")
+}
+
+/** An applicant for an opening. Personal data: every view is audit-logged; closed, never deleted. */
+model JobApplicant {
+  id              String                 @id @default(cuid())
+  openingId       String
+  opening         JobOpening             @relation(fields: [openingId], references: [id], onDelete: Restrict)
+  name            String
+  email           String?
+  phone           String?
+  phoneNormalized String?
+  experienceYears Float?
+  currentRole     String?
+  skills          String?
+  /// CV text pasted by the applicant or HR (used for screening)
+  cvText          String?
+  coverNote       String?
+  /// Stored file name in R2 and the original file name
+  cvFile          String?
+  cvFileName      String?
+  /// CAREERS, REFERRAL, WALK_IN, JOB_PORTAL, OTHER
+  source          String                 @default("CAREERS")
+  consentAt       DateTime?
+  /// APPLIED, SCREENING, SHORTLISTED, INTERVIEW, OFFERED, HIRED, REJECTED, WITHDRAWN
+  stage           String                 @default("APPLIED")
+  stageChangedAt  DateTime               @default(now())
+  /// { rule: {...}, ai?: {...} } — suggestions only
+  screening       Json                   @default("{}")
+  notes           String?
+  createdById     String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  stageChanges    ApplicantStageChange[]
+  interviews      ApplicantInterview[]
+
+  @@index([openingId, stage])
+  @@index([phoneNormalized])
+  @@map("job_applicants")
+}
+
+/** Append-only stage history: who decided what, when. */
+model ApplicantStageChange {
+  id          String       @id @default(cuid())
+  applicantId String
+  applicant   JobApplicant @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  fromStage   String?
+  toStage     String
+  note        String?
+  byId        String?
+  createdAt   DateTime     @default(now())
+
+  @@index([applicantId, createdAt])
+  @@map("applicant_stage_changes")
+}
+
+/** An interview round, with the invite HR reviewed and sent. */
+model ApplicantInterview {
+  id             String       @id @default(cuid())
+  applicantId    String
+  applicant      JobApplicant @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  round          Int          @default(1)
+  scheduledAt    DateTime
+  durationMin    Int          @default(30)
+  /// IN_PERSON, VIDEO, PHONE
+  mode           String       @default("IN_PERSON")
+  location       String?
+  /// user ids
+  interviewers   Json         @default("[]")
+  /// SCHEDULED, DONE, CANCELLED, NO_SHOW
+  status         String       @default("SCHEDULED")
+  feedback       String?
+  rating         Int?
+  /// HIRE, MAYBE, NO
+  recommendation String?
+  inviteSubject  String?
+  inviteBody     String?
+  /// RULE or AI (who drafted it; HR reviews before sending)
+  inviteSource   String?
+  inviteSentAt   DateTime?
+  inviteSentById String?
+  /// EMAIL or MANUAL
+  inviteChannel  String?
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([applicantId])
+  @@index([scheduledAt])
+  @@map("applicant_interviews")
+}

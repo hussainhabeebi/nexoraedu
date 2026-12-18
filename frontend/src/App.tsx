@@ -16,6 +16,7 @@ const Apply = L(() => import('./pages/public/Apply'));
 const Track = L(() => import('./pages/public/Track'));
 const Verify = L(() => import('./pages/public/Verify'));
 const Contact = L(() => import('./pages/public/Contact'));
+const Careers = L(() => import('./pages/public/Careers'));
 // Auth
 const Login = L(() => import('./pages/auth/Login'));
 const Forgot = L(() => import('./pages/auth/Forgot'));
@@ -54,6 +55,7 @@ const Sales = L(() => import('./pages/staff/Sales'));
 const FinanceDesk = L(() => import('./pages/staff/FinanceDesk'));
 const HR = L(() => import('./pages/staff/HR'));
 const MyHr = L(() => import('./pages/staff/MyHr'));
+const Recruitment = L(() => import('./pages/staff/Recruitment'));
 const Policies = L(() => import('./pages/staff/Policies'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
@@ -113,6 +115,7 @@ export default function App() {
           <Route path="courses" element={<Courses />} />
           <Route path="courses/:slug" element={<CourseDetail />} />
           <Route path="apply" element={<Apply />} />
+          <Route path="careers" element={<Careers />} />
           <Route path="track" element={<Track />} />
           <Route path="verify" element={<Verify />} />
           <Route path="contact" element={<Contact />} />
@@ -149,6 +152,7 @@ export default function App() {
           <Route path="policies" element={<Policies />} />
           <Route path="policies/:slug" element={<Policies />} />
           <Route path="hr" element={P(['hr:read', 'hr:manage', 'payroll:read', 'payroll:manage'], <HR />)} />
+          <Route path="recruitment" element={P(['hr:read', 'hr:manage'], <Recruitment />)} />
           <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
           <Route path="lesson-plans" element={P(['academics:read', 'attendance:mark'], <LessonPlans />)} />
           <Route path="daily-update" element={P(['academics:read', 'attendance:mark', 'academics:manage'], <DailyUpdate />)} />
