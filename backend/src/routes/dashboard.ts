@@ -311,11 +311,11 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
       GROUP BY s.id ORDER BY 7 DESC`,
   },
   'loan-status': {
-    title: 'Education loans', perm: ['finance:read'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Bank', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
+    title: 'Education loans', perm: ['finance:read'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'City', 'Bank', 'Branch', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
     run: async () => {
       const { loanView } = await import('../services/financeDesk');
-      const ls = await prisma.educationLoan.findMany({ include: { student: { select: { fullName: true, studentCode: true, course: { select: { name: true } }, batch: { select: { code: true } } } } }, orderBy: { stageChangedAt: 'asc' } });
-      return ls.map((l) => { const v = loanView(l); return { Course: l.student.course?.name ?? '', Batch: l.student.batch?.code ?? '', ID: l.student.studentCode, Student: l.student.fullName, Bank: l.bank, Stage: v.stageLabel, 'Days in stage': v.daysInStage, Requested: Number(l.amountRequested), Sanctioned: l.amountSanctioned != null ? Number(l.amountSanctioned) : '', 'Missing documents': v.missing.join(', '), Flags: v.flags.join('; '), 'Follow-up': l.followUpAt ? l.followUpAt.toISOString().slice(0, 10) : '' }; });
+      const ls = await prisma.educationLoan.findMany({ include: { student: { select: { fullName: true, studentCode: true, city: true, course: { select: { name: true } }, batch: { select: { code: true } } } } }, orderBy: { stageChangedAt: 'asc' } });
+      return ls.map((l) => { const v = loanView(l); return { Course: l.student.course?.name ?? '', Batch: l.student.batch?.code ?? '', ID: l.student.studentCode, Student: l.student.fullName, City: l.student.city ?? '', Bank: l.bank, Branch: l.branch ?? '', Stage: v.stageLabel, 'Days in stage': v.daysInStage, Requested: Number(l.amountRequested), Sanctioned: l.amountSanctioned != null ? Number(l.amountSanctioned) : '', 'Missing documents': v.missing.join(', '), Flags: v.flags.join('; '), 'Follow-up': l.followUpAt ? l.followUpAt.toISOString().slice(0, 10) : '' }; });
     },
   },
   'emi-due': {

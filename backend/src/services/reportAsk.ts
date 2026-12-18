@@ -27,7 +27,7 @@ export const REPORT_COLUMNS: Record<string, string[]> = {
   staff: ['Name', 'Username', 'Roles', 'Department', 'Designation', 'Joining date', 'Active', 'Last sign-in'],
   'staff-attendance': ['Staff', 'Days checked in', 'By QR', 'Manual', 'Online classes', 'Offline', 'Checked out'],
   'fee-dues': ['Course', 'Batch', 'ID', 'Student', 'Phone', 'Installments due', 'Amount due', 'Oldest due date', 'Days overdue'],
-  'loan-status': ['Course', 'Batch', 'ID', 'Student', 'Bank', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
+  'loan-status': ['Course', 'Batch', 'ID', 'Student', 'City', 'Bank', 'Branch', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
   'emi-due': ['Course', 'Batch', 'ID', 'Student', 'Due date', 'Amount', 'Paid', 'Balance', 'Status'],
   'expenses': ['Number', 'Date', 'Category', 'Payee', 'Amount', 'Mode', 'Status', 'Description'],
   'staff-leave': ['Staff', 'Department', 'Type', 'From', 'To', 'Days', 'Status', 'Reason'],

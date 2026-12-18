@@ -19,9 +19,10 @@ import { isoDate, parseIsoDate, toCalendarDate } from '../lib/caldate';
 import { ddmmyyyy, sendTable } from '../lib/exportFormats';
 import { APPROVAL_TYPES, canActOn } from '../services/approvals';
 import { notifyUser } from '../services/notify';
-import { applyPlan, interpretQuestion, REPORT_COLUMNS } from '../services/reportAsk';
+import { interpretQuestion } from '../services/reportAsk';
+import { executeReportPlan } from '../services/assistant';
 import { aiConfigured } from '../services/chatbot/claude';
-import { REPORTS, runReport, pendingDocuments } from './dashboard';
+import { REPORTS, pendingDocuments } from './dashboard';
 import { urgency } from './approvals';
 
 const r = Router();
@@ -162,22 +163,13 @@ r.post('/ask', can('reports:read'), ah(async (req, res) => {
     await audit(prisma, req, 'AI_QUERY', 'report', null, null, { question, answerable: false });
     return res.json({ answerable: false, explanation: plan.explanation });
   }
-  // Dates are checked and clamped here; an impossible range falls back to the last 30 days.
-  let from = parseIsoDate(plan.from) ? plan.from : isoDate(toCalendarDate(new Date(Date.now() - 30 * 864e5), tz));
-  let to = parseIsoDate(plan.to) && plan.to <= today ? plan.to : today;
-  if (from > to) from = to;
-  const rep = await runReport(req, plan.report, new Date(from), new Date(`${to}T23:59:59`));
-  const columns = REPORT_COLUMNS[plan.report] ?? Object.keys(rep.rows[0] ?? {});
-  const result = applyPlan(rep.rows, columns, { filters: plan.filters, sortColumn: plan.sortColumn, sortDescending: plan.sortDescending, limit: Math.max(0, Math.min(500, plan.limit)) });
-  const used = {
-    report: plan.report, title: rep.title, period: rep.noDates ? `As of ${ddmmyyyy(today)}` : `${ddmmyyyy(from)} to ${ddmmyyyy(to)}`,
-    filters: result.filters.map((f) => `${f.column} ${f.op.replace('_', ' ')} ${f.value}`), ignoredFilters: result.ignored.map((f) => `${f.column} ${f.op} ${f.value}`),
-    sort: plan.sortColumn && columns.includes(plan.sortColumn) ? `${plan.sortColumn} ${plan.sortDescending ? 'high to low' : 'low to high'}` : null,
-    rowsInReport: rep.rows.length, rowsMatching: result.total,
-  };
+  // Dates are checked and clamped, and filters applied on the server, in the shared runner (services/assistant).
+  const ans = await executeReportPlan(req, { ...plan, limit: Math.max(0, Math.min(500, plan.limit)) }, tz, 500);
+  const { used: u, columns, title } = ans;
+  const used = { report: u.report, title: u.title, period: u.period, filters: u.filters, ignoredFilters: u.ignoredFilters, sort: u.sort, rowsInReport: u.rowsInReport, rowsMatching: u.rowsMatching };
   await audit(prisma, req, format === 'json' ? 'AI_QUERY' : 'AI_QUERY_EXPORT', 'report', plan.report, null, { question, used });
-  const rows = result.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !k.startsWith('_'))));
-  if (format !== 'json') return sendTable(res, format, { filename: `answer-${plan.report}-${today}`, title: rep.title, subtitle: `Question: ${question} · ${used.period}${used.filters.length ? ` · ${used.filters.join('; ')}` : ''}`, rows, columns });
+  const rows = ans.rows;
+  if (format !== 'json') return sendTable(res, format, { filename: `answer-${plan.report}-${today}`, title, subtitle: `Question: ${question} · ${used.period}${used.filters.length ? ` · ${used.filters.join('; ')}` : ''}`, rows, columns });
   res.json({ answerable: true, explanation: plan.explanation, used, columns, rows });
 }));
 
