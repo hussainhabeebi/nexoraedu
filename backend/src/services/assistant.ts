@@ -59,7 +59,9 @@ export const PAGES: AppPage[] = [
 
 /** Masks phone numbers, e-mail addresses and long ID numbers before a question leaves the server (linear scans, no regex backtracking). */
 export function redact(q: string) {
-  const words = q.split(' ').map((t) => { const at = t.indexOf('@'); return at > 0 && t.indexOf('.', at) > at + 1 ? '[email]' : t; }).join(' ');
+  if (typeof q !== 'string') return '';
+  const text = q.slice(0, 1000); // questions are at most 300 characters; the cap keeps the scan bounded
+  const words = text.split(' ').map((t) => { const at = t.indexOf('@'); return at > 0 && t.indexOf('.', at) > at + 1 ? '[email]' : t; }).join(' ');
   const isDigit = (c: string) => c >= '0' && c <= '9';
   let out = '';
   let i = 0;
