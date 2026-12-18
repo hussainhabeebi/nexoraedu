@@ -27,6 +27,7 @@ export const REPORT_COLUMNS: Record<string, string[]> = {
   staff: ['Name', 'Username', 'Roles', 'Department', 'Designation', 'Joining date', 'Active', 'Last sign-in'],
   'staff-attendance': ['Staff', 'Days checked in', 'By QR', 'Manual', 'Online classes', 'Offline', 'Checked out'],
   'fee-dues': ['Course', 'Batch', 'ID', 'Student', 'Phone', 'Installments due', 'Amount due', 'Oldest due date', 'Days overdue'],
+  'sales-callers': ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
   'documents-pending': ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
 };
 

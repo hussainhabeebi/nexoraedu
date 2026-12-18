@@ -310,6 +310,10 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
       WHERE i.status IN ('DUE', 'PARTIAL') AND i."dueDate" <= ${dbDate(to)} AND i.amount > i."paidAmount"
       GROUP BY s.id ORDER BY 7 DESC`,
   },
+  'sales-callers': {
+    title: 'Sales by caller', perm: ['leads:read_all'], columns: ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
+    run: async ({ from, to }) => (await import('./sales')).salesReport(from, to).then((r) => r.rows),
+  },
   'documents-pending': {
     title: 'Student documents pending', perm: ['documents:verify', 'students:manage'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
     run: async () => pendingDocuments(),

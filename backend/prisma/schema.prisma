@@ -466,6 +466,7 @@ model Lead {
   followUps              FollowUp[]
   counselling            CounsellingSession[]
   applications           Application[]
+  messages               SalesMessage[]
   createdAt              DateTime             @default(now())
   updatedAt              DateTime             @updatedAt
 
@@ -1622,4 +1623,68 @@ model InternalMark {
 
   @@unique([sheetId, studentId])
   @@map("internal_marks")
+}
+
+// ───────────────────────────── Sales workspace (client document §3) ─────────────────────────────
+
+/// Email and text (SMS) templates. Placeholders: {{name}}, {{fullName}}, {{course}}, {{caller}}, {{academy}}.
+model SalesTemplate {
+  id            String   @id @default(cuid())
+  name          String
+  /// EMAIL or TEXT
+  channel       String
+  subject       String?
+  body          String
+  /// Registered (DLT) template ID for text messages in India
+  dltTemplateId String?
+  aiDrafted     Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdById   String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([channel, isActive])
+  @@map("sales_templates")
+}
+
+/// Every email or text sent to a lead, with date, time and sender. Never deleted; text and recipient fixed (DB trigger).
+model SalesMessage {
+  id          String    @id @default(cuid())
+  leadId      String
+  lead        Lead      @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  channel     String
+  templateId  String?
+  toAddress   String?
+  subject     String?
+  body        String
+  /// QUEUED, SENDING, SENT, FAILED, SKIPPED (no address or no provider), OPTED_OUT
+  status      String    @default("QUEUED")
+  error       String?
+  providerRef String?
+  attempts    Int       @default(0)
+  aiDrafted   Boolean   @default(false)
+  batchId     String?
+  sentById    String
+  createdAt   DateTime  @default(now())
+  sentAt      DateTime?
+
+  @@index([leadId, createdAt])
+  @@index([status, createdAt])
+  @@index([sentById, createdAt])
+  @@index([batchId])
+  @@map("sales_messages")
+}
+
+/// People who asked not to receive sales email or text. address = lower-case email or normalised phone.
+model SalesOptOut {
+  channel     String
+  address     String
+  reason      String?
+  /// MANUAL (staff) or LINK (unsubscribe link in an email)
+  source      String   @default("MANUAL")
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@id([channel, address])
+  @@map("sales_opt_outs")
 }

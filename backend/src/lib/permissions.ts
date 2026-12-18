@@ -25,7 +25,7 @@ export const DEFAULT_ROLES: { key: string; name: string; permissions: Permission
   },
   {
     key: 'admin', name: 'Administrator',
-    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send', 'whatsapp:broadcast', 'chatbot:manage', 'checkin:manage', 'approvals:act'],
+    permissions: ['users:read', 'users:manage', 'masters:manage', 'leads:read', 'leads:read_all', 'leads:assign', 'students:read', 'students:manage', 'documents:verify', 'finance:read', 'academics:read', 'exams:read', 'reports:read', 'notifications:manage', 'whatsapp:send', 'whatsapp:broadcast', 'chatbot:manage', 'checkin:manage', 'approvals:act'],
   },
   {
     key: 'sales_manager', name: 'Sales Manager',

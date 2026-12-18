@@ -16,7 +16,7 @@ import { CHATBOT_MODEL, aiConfigured } from './chatbot/claude';
 
 const SYSTEM = 'You help teachers at Nexora Academy, a vocational training institute in Kerala, India. Write practical, concise content in plain English. Do not invent facts about the academy, its fees, staff or students.';
 
-export async function aiSuggest<S extends z.ZodType>(label: string, schema: S, prompt: string, maxTokens = 2000): Promise<z.infer<S>> {
+export async function aiSuggest<S extends z.ZodType>(label: string, schema: S, prompt: string, maxTokens = 2000, system = SYSTEM): Promise<z.infer<S>> {
   if (!aiConfigured()) throw badRequest('AI suggestions are not available: the AI key is not configured.');
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!, maxRetries: 1, timeout: 25_000, fetch: (url: any, init?: any) => fetch(url, init) });
   const started = Date.now();
@@ -27,7 +27,7 @@ export async function aiSuggest<S extends z.ZodType>(label: string, schema: S, p
       model: CHATBOT_MODEL,
       max_tokens: maxTokens,
       output_config: { effort: 'low', format: zodOutputFormat(schema) },
-      system: SYSTEM,
+      system,
       messages: [{ role: 'user', content: prompt }],
     });
     status = 200;
