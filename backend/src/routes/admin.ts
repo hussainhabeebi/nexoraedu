@@ -379,6 +379,10 @@ r.put('/settings/:key', can('settings:manage'), ah(async (req, res) => {
     Object.assign(value, fin);
   }
   if (key === 'assistant') Object.assign(value, z.object({ enabled: z.boolean(), hourlyLimitPerUser: z.number().int().min(1).max(200), dailyLimit: z.number().int().min(10).max(20000) }).parse(value));
+  if (key === 'recruitment') {
+    Object.assign(value, z.object({ careersPageEnabled: z.boolean(), aiCvScreeningEnabled: z.boolean() }).parse(value));
+    if (value.aiCvScreeningEnabled !== !!(before as any).aiCvScreeningEnabled && !req.user!.roles.includes('super_admin')) throw forbidden('Only a Super Administrator can change AI screening of CVs.');
+  }
   if (key === 'hr') Object.assign(value, (await import('./hr')).hrSettingsSchema.parse(value));
   if (key === 'security') {
     // Security floors from the SRS cannot be weakened from the UI (SEC-01, SEC-04, SEC-05).

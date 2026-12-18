@@ -337,6 +337,21 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
         .map((l) => ({ Staff: l.user.name, Department: l.user.department?.name ?? '', Type: (LEAVE_TYPES as any)[l.type]?.label ?? l.type, From: l.fromDate, To: l.toDate, Days: l.days, Status: l.status, Reason: l.reason }));
     },
   },
+  'recruitment-pipeline': {
+    title: 'Recruitment pipeline (applicants by stage, current)', perm: ['hr:read', 'hr:manage'], noDates: true,
+    columns: ['Opening', 'Department', 'Status', 'Vacancies', 'Applicants', 'Open applicants', 'Applied', 'Screening', 'Shortlisted', 'Interview', 'Offered', 'Hired', 'Rejected', 'Withdrawn'],
+    run: async () => {
+      const openings = await prisma.jobOpening.findMany({ orderBy: [{ status: 'asc' }, { createdAt: 'desc' }] });
+      const rows = await prisma.jobApplicant.groupBy({ by: ['openingId', 'stage'], _count: { _all: true } });
+      const n = (id: string, st: string) => rows.find((x) => x.openingId === id && x.stage === st)?._count._all ?? 0;
+      const STAGE_COLS: [string, string][] = [['Applied', 'APPLIED'], ['Screening', 'SCREENING'], ['Shortlisted', 'SHORTLISTED'], ['Interview', 'INTERVIEW'], ['Offered', 'OFFERED'], ['Hired', 'HIRED'], ['Rejected', 'REJECTED'], ['Withdrawn', 'WITHDRAWN']];
+      return openings.map((o) => {
+        const by = Object.fromEntries(STAGE_COLS.map(([col, st]) => [col, n(o.id, st)]));
+        const total = Object.values(by).reduce((s, v) => s + v, 0);
+        return { Opening: o.title, Department: o.department ?? '', Status: o.status, Vacancies: o.vacancies, Applicants: total, 'Open applicants': total - by.Hired - by.Rejected - by.Withdrawn, ...by };
+      });
+    },
+  },
   'staff-hr-attendance': {
     title: 'Staff attendance, leave and flags (HR, month of the start date)', perm: ['hr:read'], columns: ['Staff', 'Department', 'Working days', 'Present', 'Late', 'Paid leave', 'Unpaid leave', 'Missed check-in', 'Flags'],
     run: async ({ from }) => {

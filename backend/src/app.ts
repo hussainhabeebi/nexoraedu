@@ -24,6 +24,7 @@ import administrationRoutes from './routes/administration';
 import salesRoutes from './routes/sales';
 import financeDeskRoutes from './routes/financeDesk';
 import hrRoutes from './routes/hr';
+import recruitmentRoutes from './routes/recruitment';
 import assistantRoutes from './routes/assistant';
 import academicsRoutes from './routes/academics';
 import crmRoutes from './routes/crm';
@@ -119,6 +120,7 @@ export function createApp() {
   v1.use('/finance', financeRoutes);
   v1.use('/finance', financeDeskRoutes);
   v1.use('/hr', hrRoutes);
+  v1.use('/recruitment', recruitmentRoutes);
   v1.use('/assistant', assistantRoutes);
   v1.use('/exams', examRoutes);
   v1.use('/approvals', can('approvals:act', 'leads:create', 'finance:collect', 'students:manage', 'exams:manage', 'attendance:mark', 'academics:manage', 'users:manage'), approvalRoutes);

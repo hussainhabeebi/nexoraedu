@@ -69,6 +69,7 @@ export default function PublicLayout() {
               <li><Link to="/apply" className="hover:text-white">Apply online</Link></li>
               <li><Link to="/track" className="hover:text-white">Track application</Link></li>
               <li><Link to="/verify" className="hover:text-white">Verify certificate</Link></li>
+              <li><Link to="/careers" className="hover:text-white">Careers</Link></li>
             </ul>
           </div>
           <div>

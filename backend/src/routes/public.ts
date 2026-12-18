@@ -16,6 +16,8 @@ import { notifyLater } from '../services/notify';
 import { createLead, findDuplicateLead } from './crm';
 import { atomic } from '../lib/db';
 import { verifyUnsubscribe } from '../services/sales';
+import { applicantSchema, createApplicant, notifyHrOfApplication, parseFormData } from './recruitment';
+import { CLOSED_STAGES } from '../services/recruitment';
 
 const r = Router();
 const formLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, store: new D1Store('form:'), message: { error: { code: 'RATE_LIMIT', message: 'Too many submissions. Please try again later.' } } });
@@ -92,6 +94,35 @@ r.post('/applications', formLimiter, upload.array('files', 8), verifyUploads, ah
   });
   notifyLater('application.received', { name: data.personal.fullName, phone: data.personal.phone, email: data.personal.email }, { name: data.personal.fullName, code: app.code, course: course.name });
   res.status(201).json({ code: app.code, message: 'Application submitted successfully.' });
+}));
+
+// ───────────── Careers (recruitment, client document §5) ─────────────
+
+const todayIn = (tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+const openWhere = (today: string) => ({ status: 'OPEN', published: true, OR: [{ closesOn: null }, { closesOn: { gte: today } }] });
+const careerFields = { id: true, title: true, department: true, location: true, employmentType: true, description: true, requirements: true, niceToHave: true, minExperienceYears: true, closesOn: true } as const;
+
+r.get('/careers', ah(async (_req, res) => {
+  const s = await getSettings();
+  if (!s.recruitment.careersPageEnabled) return res.json({ enabled: false, items: [] });
+  const items = await prisma.jobOpening.findMany({ where: openWhere(todayIn(s.academy.timeZone || 'Asia/Kolkata')), select: careerFields, orderBy: { createdAt: 'desc' }, take: 100 });
+  res.json({ enabled: true, items });
+}));
+
+r.post('/careers/:id/apply', formLimiter, upload.single('cv'), verifyUploads, ah(async (req, res) => {
+  const s = await getSettings();
+  if (!s.recruitment.careersPageEnabled) throw notFound('Applications are closed.');
+  const d = applicantSchema.extend({ consent: z.literal(true, { message: 'Please agree to the use of your details for this application.' }), website: z.string().max(0).optional() }).parse(parseFormData(req));
+  if (!d.email && !d.phone) throw badRequest('Please give your e-mail address or phone number.');
+  if (!req.file && !d.cvText && !d.skills) throw badRequest('Please upload your CV or paste it into the form.');
+  const opening = await prisma.jobOpening.findFirst({ where: { id: String(req.params.id), ...openWhere(todayIn(s.academy.timeZone || 'Asia/Kolkata')) }, select: { id: true, title: true } });
+  if (!opening) throw notFound('This job is no longer open.');
+  if (d.phone && (await prisma.jobApplicant.findFirst({ where: { openingId: opening.id, phoneNormalized: normalizePhone(d.phone), stage: { notIn: CLOSED_STAGES } }, select: { id: true } }))) {
+    throw badRequest('You have already applied for this job. Our HR team will contact you.');
+  }
+  const out = await atomic((tx) => createApplicant(tx, opening.id, d, req.file, { source: 'CAREERS', byId: null, consent: true }));
+  notifyHrOfApplication(opening.title, out.applicant.id);
+  res.status(201).json({ message: 'Thank you. Your application has been received; our HR team will contact you if you are shortlisted.' });
 }));
 
 r.get('/applications/status', formLimiter, ah(async (req, res) => {
