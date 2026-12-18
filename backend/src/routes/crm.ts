@@ -345,7 +345,7 @@ r.post('/leads/import', can('leads:create'), ah(async (req, res) => {
     const name = tidyName(rawName);
     if (name !== rawName) warnings.push(`Name tidied: "${rawName}" → "${name}"`);
     let phone = str(raw.phone).replace(/\.0+$/, '');
-    const parts = phone.split(/\s*[/,;|]\s*|\s+or\s+/i).filter((x) => x.replace(/\D/g, '').length >= 10);
+    const parts = phone.slice(0, 120).replace(/ or /gi, ',').split(/[/,;|]/).map((x) => x.trim()).filter((x) => x.replace(/\D/g, '').length >= 10);
     if (parts.length > 1) { warnings.push(`Several numbers given; used the first (${parts[0]}), others added to notes`); raw.notes = [str(raw.notes), `Other numbers: ${parts.slice(1).join(', ')}`].filter(Boolean).join('\n'); phone = parts[0]; }
     let email: string | null = str(raw.email).toLowerCase() || null;
     const errors: string[] = [];

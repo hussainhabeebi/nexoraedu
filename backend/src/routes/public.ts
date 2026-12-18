@@ -135,7 +135,8 @@ r.get('/unsubscribe', formLimiter, ah(async (req, res) => {
   const q = unsubQuery.safeParse(req.query);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   if (!q.success || !verifyUnsubscribe(q.data.m, q.data.s)) return res.status(400).send(page('Link not valid', '<p>This unsubscribe link is not valid. Please reply to the email and we will remove you.</p>'));
-  res.send(page('Stop emails from Nexora Academy?', `<form method="post" action="?m=${q.data.m}&amp;s=${q.data.s}"><p>You will not receive admission emails from us any more.</p><button type="submit">Unsubscribe</button></form>`));
+  // No action attribute: the form posts back to this same signed URL, so nothing from the request is echoed.
+  res.send(page('Stop emails from Nexora Academy?', `<form method="post"><p>You will not receive admission emails from us any more.</p><button type="submit">Unsubscribe</button></form>`));
 }));
 r.post('/unsubscribe', formLimiter, ah(async (req, res) => {
   const q = unsubQuery.safeParse(req.query);
