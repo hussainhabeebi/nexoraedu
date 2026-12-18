@@ -75,6 +75,11 @@ export const DEFAULT_SETTINGS = {
     leaveAllowances: { CASUAL: 12, SICK: 12, EARNED: 15 } as Record<string, number>, holidays: [] as string[],
     contractAlertDays: 30, lateFlagCount: 3, missedFlagCount: 2,
   },
+  /**
+   * AI assistant on every screen (client document §7). The AI receives only the question and the names of the
+   * reports, pages and policy pages the person may use — never records. hourlyLimitPerUser / dailyLimit cap cost.
+   */
+  assistant: { enabled: true, hourlyLimitPerUser: 30, dailyLimit: 1000 },
   exams: { minAttendanceForExam: 0, requireFeesCleared: false, gradeScale: [
     { min: 90, grade: 'A+' }, { min: 80, grade: 'A' }, { min: 70, grade: 'B+' }, { min: 60, grade: 'B' }, { min: 50, grade: 'C' }, { min: 40, grade: 'D' }, { min: 0, grade: 'F' },
   ] },

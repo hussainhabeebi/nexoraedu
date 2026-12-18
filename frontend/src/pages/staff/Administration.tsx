@@ -8,7 +8,7 @@ import { ago, cell, label } from '@/lib/format';
 import { Badge, Card, Empty, PageHeader, PageLoader, Stat, Tabs, Textarea } from '@/components/ui';
 import AskReports from '@/components/AskReports';
 
-type Tab = 'overview' | 'ask' | 'clashes' | 'activity' | 'documents' | 'reminders';
+type Tab = 'overview' | 'ask' | 'clashes' | 'activity' | 'documents' | 'reminders' | 'assistant';
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
 /**
@@ -30,6 +30,7 @@ export default function Administration() {
     ...(canDocs ? [{ key: 'documents' as const, label: 'Student documents' }] : []),
     ...(canRemind ? [{ key: 'reminders' as const, label: 'Reminders' }] : []),
     ...(canAudit ? [{ key: 'activity' as const, label: 'Unusual activity' }] : []),
+    ...(can('audit:read', 'settings:manage') ? [{ key: 'assistant' as const, label: 'Assistant usage' }] : []),
   ];
   return (
     <div className="space-y-6">
@@ -37,6 +38,7 @@ export default function Administration() {
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'overview' && <Overview go={setTab} />}
       {tab === 'ask' && <AskReports />}
+      {tab === 'assistant' && <AssistantUsage />}
       {tab === 'clashes' && <Clashes />}
       {tab === 'documents' && <Documents />}
       {tab === 'reminders' && <Reminders />}
@@ -174,6 +176,25 @@ function Activity() {
           </table>
         </div>
       </Card>
+    </div>
+  );
+}
+
+/** §8: AI use is traceable — what people asked in the last 30 days, what could not be answered, and feedback. */
+function AssistantUsage() {
+  const { data, isLoading } = useGet<any>('/assistant/usage');
+  if (isLoading || !data) return <PageLoader />;
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Stat label="Questions (30 days)" value={data.total} />
+        <Stat label="Report answers" value={data.byIntent.REPORT} tone="sky" />
+        <Stat label="Policy / navigation" value={data.byIntent.POLICY + data.byIntent.NAVIGATE} tone="violet" />
+        <Stat label="Could not answer" value={data.byIntent.UNANSWERABLE} tone={data.byIntent.UNANSWERABLE ? 'amber' : 'green'} />
+      </div>
+      <p className="text-sm text-slate-600">Feedback: {data.helpful} helpful · {data.notHelpful} not helpful. Every question and what its answer used is in the audit log (action AI_ASSISTANT); the AI never receives records.</p>
+      <Card title="Questions it could not answer" bodyClass="p-0">{data.unanswered.length ? <ul className="divide-y divide-slate-100 text-sm">{data.unanswered.map((u: any, i: number) => <li key={i} className="flex justify-between gap-3 px-5 py-2"><span>{u.question}</span><span className="shrink-0 text-xs text-slate-500">{ago(u.at)}</span></li>)}</ul> : <Empty title="Nothing unanswered" />}</Card>
+      <p className="text-xs text-slate-500">Unanswered questions show which reports or policy pages are missing.</p>
     </div>
   );
 }

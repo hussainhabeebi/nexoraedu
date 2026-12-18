@@ -109,6 +109,7 @@ model User {
   salaries           StaffSalary[]   @relation("StaffSalaryUser")
   leaveRequests      LeaveRequest[]  @relation("LeaveUser")
   payrollLines       PayrollLine[]   @relation("PayrollLineUser")
+  assistantQueries   AssistantQuery[] @relation("AssistantUser")
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -1919,4 +1920,43 @@ model PayrollLine {
 
   @@unique([runId, userId])
   @@map("payroll_lines")
+}
+
+// ───────────────────────────── AI assistant and policy pages (client document §5, §7, §8) ─────────────────────────────
+
+/** Every question asked of the assistant, with the plan it used (never the rows). Only "helpful" can change. */
+model AssistantQuery {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation("AssistantUser", fields: [userId], references: [id], onDelete: Restrict)
+  question   String
+  /// Screen the question was asked from
+  page       String?
+  /// REPORT, POLICY, NAVIGATE, UNANSWERABLE
+  intent     String
+  answerable Boolean  @default(true)
+  plan       Json     @default("{}")
+  summary    String?
+  helpful    Boolean?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("assistant_queries")
+}
+
+/** HR policy / staff handbook page. Only published pages are shown to staff and used by the assistant. */
+model PolicyPage {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  title       String
+  category    String   @default("General")
+  body        String
+  published   Boolean  @default(false)
+  version     Int      @default(1)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("policy_pages")
 }

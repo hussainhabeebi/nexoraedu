@@ -192,6 +192,10 @@ const MATRIX: Record<string, Exp> = {
   'POST /hr/leave': STAFF, 'GET /hr/leave': HR, 'GET /hr/leave/:id': STAFF, 'POST /hr/leave/:id/cancel': STAFF, 'POST /hr/leave/:id/cover': ['sa', 'admin', 'acad'],
   'GET /hr/payroll': PAY_R, 'GET /hr/payroll/:month': PAY_R, 'POST /hr/payroll/:month/prepare': HR, 'PATCH /hr/payroll/:month/lines/:id/inputs': HR,
   'POST /hr/payroll/:month/send': HR, 'POST /hr/payroll/:month/reopen': HR, 'POST /hr/payroll/:month/recalculate': PAY_M, 'PATCH /hr/payroll/:month/lines/:id/pay': PAY_M, 'POST /hr/payroll/:month/submit': PAY_M,
+  // AI assistant (client document §7, §8): every staff member asks; answers follow their own permissions inside.
+  // Usage review for audit; policy pages are read by all staff and edited by HR (hr:manage).
+  'GET /assistant/meta': STAFF, 'POST /assistant/ask': STAFF, 'GET /assistant/history': STAFF, 'POST /assistant/queries/:id/feedback': STAFF, 'GET /assistant/queries/:id/export': STAFF,
+  'GET /assistant/usage': AUDIT, 'GET /assistant/policies': STAFF, 'GET /assistant/policies/:slug': STAFF, 'POST /assistant/policies': HR, 'PUT /assistant/policies/:slug': HR,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
@@ -203,7 +207,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr', assistant: '/assistant' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');
