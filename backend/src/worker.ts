@@ -42,7 +42,14 @@ export default {
   async fetch(request: Request, workerEnv: Env, ctx: ExecutionContext): Promise<Response> {
     if ((await configProblems()).length)
       return Response.json({ error: { code: 'NOT_CONFIGURED', message: 'The service is not configured correctly. The administrator has been notified in the logs.' } }, { status: 503 });
-    return api.fetch(request, workerEnv, ctx);
+    try {
+      return await api.fetch(request, workerEnv, ctx);
+    } catch (e: any) {
+      // Without this, Cloudflare answers with its HTML error page and the app shows "Unexpected token '<'".
+      const ref = crypto.randomUUID();
+      console.error(`Unhandled error ${ref} on ${request.method} ${new URL(request.url).pathname}:`, e?.stack ?? e);
+      return Response.json({ error: { code: 'INTERNAL', message: 'Something went wrong on the server. Please try again.', ref } }, { status: 500 });
+    }
   },
 
   async scheduled(controller: ScheduledController, _env: Env, ctx: ExecutionContext) {
