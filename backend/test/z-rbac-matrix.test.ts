@@ -205,7 +205,7 @@ const MATRIX: Record<string, Exp> = {
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
-  'GET /parent/children': PARENT, 'GET /parent/children/:studentId/fees': PARENT, 'GET /parent/children/:studentId/payments/:paymentId/receipt.pdf': PARENT,
+  'GET /parent/children': PARENT, 'GET /parent/children/:studentId/fees': PARENT, 'GET /parent/children/:studentId/results': PARENT, 'GET /parent/children/:studentId/payments/:paymentId/receipt.pdf': PARENT,
   'POST /students/:id/guardians/:gid/parent-account': STU_W, 'DELETE /students/:id/guardians/:gid/parent-account': STU_W,
   'POST /portal/exams/:id/start': STUDENT, 'PUT /portal/attempts/:id/answers': STUDENT, 'POST /portal/attempts/:id/event': STUDENT, 'POST /portal/attempts/:id/submit': STUDENT,
 };

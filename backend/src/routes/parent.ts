@@ -1,6 +1,6 @@
 /**
- * Parent / guardian portal: the fee records and receipts of the children linked to this account
- * (guardians.userId), and nothing else. Every child-level request re-checks the link (API-08 object-level auth),
+ * Parent / guardian portal: the fee records, receipts and published exam results of the children linked to
+ * this account (guardians.userId), and nothing else. Every child-level request re-checks the link (API-08 object-level auth),
  * so changing a student or payment id in the URL never reaches another family's records.
  */
 import { Router, type Request } from 'express';
@@ -35,6 +35,17 @@ r.get('/children/:studentId/fees', ah(async (req, res) => {
     studentBalance(st.id),
   ]);
   res.json({ student: st, balance, months, payments, paymentInfo: { upi: process.env.ACADEMY_UPI_ID || null, bank: process.env.ACADEMY_BANK_DETAILS || null } });
+}));
+
+/** Exam results of a linked child, only for exams whose results have been published. */
+r.get('/children/:studentId/results', ah(async (req, res) => {
+  const st = await child(req, req.params.studentId);
+  const items = await prisma.result.findMany({
+    where: { studentId: st.id, exam: { resultsPublished: true } },
+    select: { id: true, marks: true, percentage: true, grade: true, passed: true, createdAt: true, exam: { select: { title: true, type: true, totalMarks: true, passMarks: true, startAt: true } } },
+    orderBy: { createdAt: 'desc' },
+  });
+  res.json({ student: st, items });
 }));
 
 r.get('/children/:studentId/payments/:paymentId/receipt.pdf', ah(async (req, res) => {

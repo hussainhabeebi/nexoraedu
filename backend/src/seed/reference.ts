@@ -44,6 +44,7 @@ export async function seedReference(prisma: PrismaClient) {
     ['fee.reminder_overdue', 'Fee reminder (overdue)', 'Fee installment overdue', 'Hi {{name}}, installment #{{installment}} of ₹{{amount}} was due on {{dueDate}} and is {{days}} day(s) overdue. Please pay at the earliest or contact accounts.'],
     ['exam.scheduled', 'Exam scheduled', 'Exam scheduled: {{exam}}', 'Hi {{name}}, your {{mode}} exam "{{exam}}" is scheduled on {{start}} ({{duration}} min). All the best!'],
     ['result.published', 'Result published', 'Result published: {{exam}}', 'Hi {{name}}, your result for "{{exam}}" is published: {{marks}}/{{total}}, grade {{grade}} — {{status}}. View details in the student portal.'],
+    ['result.published_guardian', 'Result published (parent)', 'Result published: {{student}} – {{exam}}', 'Dear {{name}}, the result of {{student}} for "{{exam}}" is published: {{marks}}/{{total}}, grade {{grade}} — {{status}}. For details, please contact the academy or sign in to the parent portal.'],
     ['result.corrected', 'Result corrected', 'Result updated: {{exam}}', 'Hi {{name}}, your marks for "{{exam}}" have been corrected to {{marks}} after review.'],
     ['certificate.issued', 'Certificate issued', 'Your certificate is ready', 'Congratulations {{name}}! Certificate {{number}} has been issued. Verification code: {{code}}. Download it from the student portal.'],
     ['timetable.published', 'Timetable published', 'Timetable published', 'Hi {{name}}, your class timetable from {{from}} to {{to}} is now available in the portal.'],

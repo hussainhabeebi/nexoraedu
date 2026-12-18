@@ -10,7 +10,7 @@ import { NotificationBell } from '@/components/StaffLayout';
 import { FeeMonthsTable } from '@/components/FeeMonths';
 import { Avatar, Badge, Card, Empty, PageHeader, PageLoader, Stat, cx } from '@/components/ui';
 
-/** Parent / guardian portal: fees and receipts of the children linked to this account, nothing else. */
+/** Parent / guardian portal: fees, receipts and published exam results of the children linked to this account, nothing else. */
 function ChildFees({ studentId }: { studentId: string }) {
   const { data, isLoading } = useGet<any>(`/parent/children/${studentId}/fees`);
   if (isLoading || !data) return <PageLoader />;
@@ -40,7 +40,27 @@ function ChildFees({ studentId }: { studentId: string }) {
           </ul>
         ) : <Empty title="No payments yet" />}
       </Card>
+      <ChildResults studentId={studentId} />
     </div>
+  );
+}
+
+/** Published exam results only (results appear here once the academy publishes them). */
+function ChildResults({ studentId }: { studentId: string }) {
+  const { data } = useGet<any>(`/parent/children/${studentId}/results`);
+  return (
+    <Card title="Exam results" bodyClass="p-0">
+      {data?.items?.length ? (
+        <ul className="divide-y divide-slate-100">
+          {data.items.map((x: any) => (
+            <li key={x.id} className="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+              <span>{x.exam.title} · {label(x.exam.type)} · {d(x.exam.startAt)}</span>
+              <span className="flex items-center gap-2"><b>{x.marks}/{x.exam.totalMarks}</b><span className="text-slate-500">Grade {x.grade}</span><Badge status={x.passed ? 'APPROVED' : 'REJECTED'}>{x.passed ? 'Passed' : 'Not passed'}</Badge></span>
+            </li>
+          ))}
+        </ul>
+      ) : <Empty title="No published results yet" />}
+    </Card>
   );
 }
 

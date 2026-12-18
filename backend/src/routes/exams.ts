@@ -314,18 +314,34 @@ r.post('/exams/:id/lock', can('exams:manage'), ah(async (req, res) => {
 }));
 
 r.post('/exams/:id/publish', can('exams:manage'), ah(async (req, res) => {
-  const exam = await prisma.exam.findUniqueOrThrow({ where: { id: req.params.id }, include: { results: { include: { student: true } } } });
+  const opts = z.object({ notifyStudents: z.boolean().optional(), notifyGuardians: z.boolean().optional() }).parse(req.body ?? {});
+  const notifyStudents = opts.notifyStudents ?? true;
+  const notifyGuardians = opts.notifyGuardians ?? false;
+  const exam = await prisma.exam.findUniqueOrThrow({ where: { id: req.params.id }, include: { results: { include: { student: { include: { guardians: true } } } } } });
   if (!exam.results.length) throw badRequest('No results to publish.');
+  if (exam.resultsPublished) throw conflict('Results for this exam are already published.');
   await atomic(async (tx) => {
     await tx.result.updateMany({ where: { examId: exam.id }, data: { locked: true } });
     await tx.exam.update({ where: { id: exam.id }, data: { resultsPublished: true, status: 'COMPLETED' } });
-    await audit(tx, req, 'PUBLISH', 'exam_results', exam.id, null, { results: exam.results.length });
+    await audit(tx, req, 'PUBLISH', 'exam_results', exam.id, null, { results: exam.results.length, notifyStudents, notifyGuardians });
   });
+  let guardiansNotified = 0;
   for (const r0 of exam.results) {
     const s = r0.student;
-    notifyLater('result.published', { userId: s.userId, name: s.fullName, phone: s.phone, email: s.email }, { name: s.fullName, exam: exam.title, marks: r0.marks, total: exam.totalMarks, grade: r0.grade, status: r0.passed ? 'PASSED' : 'NOT PASSED' });
+    const vars = { exam: exam.title, marks: r0.marks, total: exam.totalMarks, grade: r0.grade ?? '-', status: r0.passed ? 'PASSED' : 'NOT PASSED' };
+    if (notifyStudents) notifyLater('result.published', { userId: s.userId, name: s.fullName, phone: s.phone, email: s.email }, { name: s.fullName, ...vars });
+    if (notifyGuardians) {
+      const seen = new Set<string>([s.phone ?? '']);
+      for (const g of s.guardians) {
+        if (!g.phone && !g.email && !g.userId) continue;
+        if (g.phone && seen.has(g.phone) && !g.email && !g.userId) continue; // same number as the student: already told
+        if (g.phone) seen.add(g.phone);
+        notifyLater('result.published_guardian', { userId: g.userId, name: g.name, phone: g.phone, email: g.email }, { name: g.name, student: s.fullName, ...vars });
+        guardiansNotified++;
+      }
+    }
   }
-  res.json({ published: exam.results.length });
+  res.json({ published: exam.results.length, studentsNotified: notifyStudents ? exam.results.length : 0, guardiansNotified });
 }));
 
 // EXM-18 correction via approval

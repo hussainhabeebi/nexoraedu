@@ -18,6 +18,7 @@ export default function ExamDetail() {
   const [rand, setRand] = useState(10);
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [corr, setCorr] = useState<any>(null);
+  const [pub, setPub] = useState<{ notifyStudents: boolean; notifyGuardians: boolean } | null>(null);
   const [cf, setCf] = useState({ newMarks: '', reason: '', evidence: '' });
   const [inel, setInel] = useState<any[]>([]);
   const inv = ['/exams', '/dashboard'];
@@ -28,7 +29,11 @@ export default function ExamDetail() {
   const saveMarks = useMut(() => api(`/exams/exams/${id}/marks`, { body: { entries: Object.entries(marks).filter(([, v]) => v !== '').map(([studentId, m]) => ({ studentId, marks: Number(m) })) } }), { success: 'Marks saved', invalidate: inv, onSuccess: () => setMarks({}) });
   const process = useMut(() => api(`/exams/exams/${id}/process`, { body: {} }), { success: (r: any) => `${r.processed} result(s) processed`, invalidate: inv });
   const lock = useMut(() => api(`/exams/exams/${id}/lock`, { body: {} }), { success: 'Marks locked', invalidate: inv });
-  const publish = useMut(() => api(`/exams/exams/${id}/publish`, { body: {} }), { success: (r: any) => `${r.published} result(s) published — students notified`, invalidate: inv });
+  const publish = useMut((body: { notifyStudents: boolean; notifyGuardians: boolean }) => api(`/exams/exams/${id}/publish`, { body }), {
+    success: (r: any) => `${r.published} result(s) published${r.studentsNotified ? ` — ${r.studentsNotified} student(s)` : ''}${r.guardiansNotified ? `, ${r.guardiansNotified} parent(s) notified` : r.studentsNotified ? ' notified' : ''}`,
+    invalidate: inv,
+    onSuccess: () => setPub(null),
+  });
   const correction = useMut(() => api(`/exams/results/${corr.id}/correction`, { body: { ...cf, newMarks: Number(cf.newMarks) } }), { success: 'Correction sent for approval', onSuccess: () => setCorr(null) });
 
   if (isLoading) return <PageLoader />;
@@ -44,7 +49,7 @@ export default function ExamDetail() {
           {e.status === 'DRAFT' && <button className="btn-primary" disabled={schedule.isPending} onClick={() => schedule.mutate(undefined)}><CalendarCheck className="h-4 w-4" /> Schedule & notify</button>}
           {e.mode === 'ONLINE' && e.status !== 'DRAFT' && <button className="btn-secondary" disabled={process.isPending} onClick={() => process.mutate(undefined)}>Process results</button>}
           {!!e.results.length && !e.resultsPublished && <button className="btn-secondary" onClick={() => lock.mutate(undefined)}><Lock className="h-4 w-4" /> Lock marks</button>}
-          {!!e.results.length && !e.resultsPublished && <button className="btn-success" disabled={publish.isPending} onClick={() => confirm('Publish results to students? This notifies them on WhatsApp/email.') && publish.mutate(undefined)}><Send className="h-4 w-4" /> Publish</button>}
+          {!!e.results.length && !e.resultsPublished && <button className="btn-success" disabled={publish.isPending} onClick={() => setPub({ notifyStudents: true, notifyGuardians: true })}><Send className="h-4 w-4" /> Publish results</button>}
         </>} />
       <div className="grid gap-4 sm:grid-cols-4">
         <Card><KV cols={1} items={[['Duration', `${e.durationMin} min`]]} /></Card>
@@ -87,6 +92,14 @@ export default function ExamDetail() {
       )}
       <Modal open={pickQ} onClose={() => setPickQ(false)} title="Choose questions" size="xl" footer={<button className="btn-primary" onClick={() => setQ.mutate({ questionIds: sel })}>Use {sel.length} question(s)</button>}>
         <ul className="divide-y divide-slate-100">{bank.data?.items.map((q: any) => <li key={q.id}><label className="flex cursor-pointer gap-3 py-2.5 text-sm"><input type="checkbox" className="mt-0.5 rounded text-brand-600" checked={sel.includes(q.id)} onChange={() => setSel(sel.includes(q.id) ? sel.filter((x) => x !== q.id) : [...sel, q.id])} /><span className="flex-1">{q.text} <span className="text-xs text-slate-500">({label(q.type)} · {label(q.difficulty)} · {q.marks} mk)</span></span></label></li>)}</ul>
+      </Modal>
+      <Modal open={!!pub} onClose={() => setPub(null)} title="Publish results" footer={<button className="btn-success" disabled={publish.isPending} onClick={() => pub && publish.mutate(pub)}><Send className="h-4 w-4" /> Publish {e.results.length} result(s)</button>}>
+        {pub && <div className="space-y-3 text-sm">
+          <p className="text-slate-600">Publishing locks the marks and shows the results in the student portal and the parent portal. This cannot be undone; later changes go through a correction request.</p>
+          <label className="flex items-center gap-2"><input type="checkbox" className="rounded text-brand-600" checked={pub.notifyStudents} onChange={(x) => setPub({ ...pub, notifyStudents: x.target.checked })} /> Notify students (in-app, e-mail, WhatsApp)</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="rounded text-brand-600" checked={pub.notifyGuardians} onChange={(x) => setPub({ ...pub, notifyGuardians: x.target.checked })} /> Notify parents / guardians (e-mail, WhatsApp, parent portal)</label>
+          <p className="text-xs text-slate-500">WhatsApp messages need an approved template outside the 24-hour chat window: set it in Settings → Notification templates ("Result published" and "Result published (parent)").</p>
+        </div>}
       </Modal>
       <Modal open={!!corr} onClose={() => setCorr(null)} title="Request result correction" footer={<button className="btn-primary" disabled={cf.reason.length < 5 || cf.evidence.length < 3 || correction.isPending} onClick={() => correction.mutate(undefined)}>Submit for approval</button>}>
         <div className="space-y-3"><Input label={`New marks (current ${corr?.marks})`} type="number" value={cf.newMarks} onChange={(x) => setCf({ ...cf, newMarks: x.target.value })} /><Textarea label="Reason" required value={cf.reason} onChange={(x) => setCf({ ...cf, reason: x.target.value })} /><Textarea label="Evidence (answer sheet ref., re-evaluation note)" required value={cf.evidence} onChange={(x) => setCf({ ...cf, evidence: x.target.value })} /></div>
