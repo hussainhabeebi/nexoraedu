@@ -123,6 +123,21 @@ export function registerHandlers() {
     },
   });
 
+  // Expenses (Finance phase): Finance prepares, Admin approves; the approver and time are stored on the expense.
+  registerApprovalHandler('EXPENSE', {
+    onApprove: async (tx, r, actor) => {
+      const e = await tx.expense.findUniqueOrThrow({ where: { id: r.entityId } });
+      if (e.status !== 'SUBMITTED') throw badRequest('This expense is no longer waiting for approval.');
+      await tx.expense.update({ where: { id: e.id }, data: { status: 'APPROVED', approvedById: actor, approvedAt: new Date(), returnedNote: null } });
+    },
+    onReject: async (tx, r) => {
+      const last = await tx.approvalAction.findFirst({ where: { requestId: r.id }, orderBy: { createdAt: 'desc' }, select: { comment: true, action: true } });
+      // Returned: back to draft for correction. Rejected: kept on record as rejected.
+      if (last?.action === 'REJECT') await tx.expense.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'REJECTED', returnedNote: last.comment ?? 'Rejected by Admin' } });
+      else await tx.expense.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'DRAFT', returnedNote: last?.comment ?? 'Returned by Admin', approvalRequestId: null } });
+    },
+  });
+
   registerApprovalHandler('EXAM_REATTEMPT', {
     onApprove: async (tx, r) => {
       await tx.examAssignment.upsert({

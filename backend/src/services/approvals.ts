@@ -33,6 +33,7 @@ export const APPROVAL_TYPES: Record<string, string> = {
   ADMISSION: 'Admission',
   DISCOUNT: 'Fee discount / scholarship',
   REFUND: 'Refund',
+  EXPENSE: 'Expense',
   PAYMENT_CANCELLATION: 'Payment / receipt cancellation',
   FEE_ADJUSTMENT: 'Fee adjustment (waiver / custom installment plan)',
   BATCH_TRANSFER: 'Batch transfer / course change',

@@ -163,6 +163,13 @@ const MATRIX: Record<string, Exp> = {
   'GET /classwork/marks/sheets': ACD_R, 'POST /classwork/marks/sheets': ACD_F, 'GET /classwork/marks/sheets/:id': ACD_R, 'PUT /classwork/marks/sheets/:id/marks': ACD_F,
   'POST /classwork/marks/sheets/:id/submit': ACD_F, 'DELETE /classwork/marks/sheets/:id': ACD_F, 'GET /classwork/marks/sheets/:id/template.xlsx': ACD_F, 'GET /classwork/marks/sheets/:id/export.xlsx': ACD_R,
   'GET /classwork/dashboard': ACD_F, 'GET /classwork/reports/teaching': TEACH_ALL,
+  // Finance phase (client document §6): Finance prepares (collect), Finance/Admin/Management read; Admin approves
+  // expenses through the approval queue. Receipt checks with the reconciliation audience.
+  'GET /finance/desk/meta': FIN_R, 'GET /finance/loans': FIN_R, 'GET /finance/loans/:id': FIN_R, 'GET /finance/loans/:id/bank-draft': FIN_R,
+  'POST /finance/loans': FIN_C, 'PATCH /finance/loans/:id': FIN_C, 'POST /finance/loans/:id/stage': FIN_C,
+  'GET /finance/follow-up': FIN_R, 'GET /finance/students/:id/fee-follow-ups': FIN_R, 'POST /finance/students/:id/fee-follow-ups': FIN_C,
+  'POST /finance/matching/suggest': FIN_C, 'GET /finance/receipt-checks': ['sa', 'mgmt', 'finmgr'],
+  'GET /finance/expenses': FIN_R, 'POST /finance/expenses/check': FIN_C, 'POST /finance/expenses': FIN_C, 'PATCH /finance/expenses/:id': FIN_C, 'DELETE /finance/expenses/:id': FIN_C, 'POST /finance/expenses/:id/submit': FIN_C,
   // Sales workspace (client document §3): callers work their own leads; templates, removing opt-outs and the team
   // report are for the Sales Manager, Admin and Super Admin (Management reads the report).
   'GET /sales/meta': LEADS_R, 'GET /sales/queue': LEADS_R, 'POST /sales/leads/:id/calls': LEADS_W, 'GET /sales/follow-up-suggestion': LEADS_R, 'POST /sales/calls/summarize': LEADS_W,
@@ -185,7 +192,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

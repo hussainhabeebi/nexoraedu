@@ -310,6 +310,24 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
       WHERE i.status IN ('DUE', 'PARTIAL') AND i."dueDate" <= ${dbDate(to)} AND i.amount > i."paidAmount"
       GROUP BY s.id ORDER BY 7 DESC`,
   },
+  'loan-status': {
+    title: 'Education loans', perm: ['finance:read'], noDates: true, columns: ['Course', 'Batch', 'ID', 'Student', 'Bank', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
+    run: async () => {
+      const { loanView } = await import('../services/financeDesk');
+      const ls = await prisma.educationLoan.findMany({ include: { student: { select: { fullName: true, studentCode: true, course: { select: { name: true } }, batch: { select: { code: true } } } } }, orderBy: { stageChangedAt: 'asc' } });
+      return ls.map((l) => { const v = loanView(l); return { Course: l.student.course?.name ?? '', Batch: l.student.batch?.code ?? '', ID: l.student.studentCode, Student: l.student.fullName, Bank: l.bank, Stage: v.stageLabel, 'Days in stage': v.daysInStage, Requested: Number(l.amountRequested), Sanctioned: l.amountSanctioned != null ? Number(l.amountSanctioned) : '', 'Missing documents': v.missing.join(', '), Flags: v.flags.join('; '), 'Follow-up': l.followUpAt ? l.followUpAt.toISOString().slice(0, 10) : '' }; });
+    },
+  },
+  'emi-due': {
+    title: 'EMIs due in the period', perm: ['finance:read'], columns: ['Course', 'Batch', 'ID', 'Student', 'Due date', 'Amount', 'Paid', 'Balance', 'Status'],
+    run: async ({ from, to }) => (await prisma.installment.findMany({ where: { dueDate: { gte: from, lte: to }, status: { not: 'SUPERSEDED' } }, orderBy: { dueDate: 'asc' }, include: { feePlan: { select: { student: { select: { fullName: true, studentCode: true, course: { select: { name: true } }, batch: { select: { code: true } } } } } } } }))
+      .map((i) => ({ Course: i.feePlan.student.course?.name ?? '', Batch: i.feePlan.student.batch?.code ?? '', ID: i.feePlan.student.studentCode, Student: i.feePlan.student.fullName, 'Due date': i.dueDate.toISOString().slice(0, 10), Amount: Number(i.amount), Paid: Number(i.paidAmount), Balance: Math.round((Number(i.amount) - Number(i.paidAmount)) * 100) / 100, Status: i.status })),
+  },
+  'expenses': {
+    title: 'Expenses', perm: ['finance:read'], columns: ['Number', 'Date', 'Category', 'Payee', 'Amount', 'Mode', 'Status', 'Description'],
+    run: async ({ from, to }) => (await prisma.expense.findMany({ where: { spentOn: { gte: from.toISOString().slice(0, 10), lte: to.toISOString().slice(0, 10) } }, orderBy: { spentOn: 'asc' } }))
+      .map((e) => ({ Number: e.number, Date: e.spentOn, Category: e.category, Payee: e.payee, Amount: Number(e.amount), Mode: e.mode, Status: e.status, Description: e.description })),
+  },
   'sales-callers': {
     title: 'Sales by caller', perm: ['leads:read_all'], columns: ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
     run: async ({ from, to }) => (await import('./sales')).salesReport(from, to).then((r) => r.rows),

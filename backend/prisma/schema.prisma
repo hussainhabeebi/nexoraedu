@@ -590,6 +590,8 @@ model Student {
   /// Finance Staff member assigned to collection and follow-ups for this student (NULL = unassigned)
   financeOwnerId    String?
   financeOwner      User?            @relation("FinanceOwner", fields: [financeOwnerId], references: [id])
+  loans             EducationLoan[]
+  feeFollowUps      FeeFollowUp[]
   chatwootContactId Int?
   lead              Lead?
   guardians         Guardian[]
@@ -1687,4 +1689,101 @@ model SalesOptOut {
 
   @@id([channel, address])
   @@map("sales_opt_outs")
+}
+
+// ───────────────────────────── Finance phase (client document §6) ─────────────────────────────
+
+/// Education loan. Exactly one stage at a time; every change is kept in loan_stage_changes with its date.
+model EducationLoan {
+  id                 String            @id @default(cuid())
+  studentId          String
+  student            Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  bank               String
+  branch             String?
+  applicationRef     String?
+  amountRequested    Decimal
+  amountSanctioned   Decimal?
+  /// DOCUMENTS_PENDING, SUBMITTED, UNDER_REVIEW, SANCTIONED, DISBURSED, REJECTED
+  stage              String            @default("DOCUMENTS_PENDING")
+  stageChangedAt     DateTime          @default(now())
+  followUpAt         DateTime?
+  /// [{ name, received }]
+  documents          Json              @default("[]")
+  rejectionReason    String?
+  /// The payment (with its receipt) recorded when the bank paid the fee
+  disbursedPaymentId String?
+  notes              String?
+  createdById        String
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  stages             LoanStageChange[]
+
+  @@index([studentId])
+  @@index([stage, stageChangedAt])
+  @@index([bank])
+  @@map("education_loans")
+}
+
+/// Append-only (DB trigger).
+model LoanStageChange {
+  id        String        @id @default(cuid())
+  loanId    String
+  loan      EducationLoan @relation(fields: [loanId], references: [id], onDelete: Restrict)
+  fromStage String?
+  toStage   String
+  note      String?
+  userId    String
+  createdAt DateTime      @default(now())
+
+  @@index([loanId, createdAt])
+  @@map("loan_stage_changes")
+}
+
+/// Fee follow-up note with an optional promised payment date. Append-only (DB trigger).
+model FeeFollowUp {
+  id             String    @id @default(cuid())
+  studentId      String
+  student        Student   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  /// PROMISED, TALKED, NO_ANSWER, WRONG_NUMBER, ALREADY_PAID, DISPUTE
+  outcome        String
+  note           String?
+  /// YYYY-MM-DD in the academy zone
+  promisedDate   String?
+  promisedAmount Decimal?
+  nextFollowUpAt DateTime?
+  userId         String
+  createdAt      DateTime  @default(now())
+
+  @@index([studentId, createdAt])
+  @@index([userId, createdAt])
+  @@map("fee_follow_ups")
+}
+
+/// Expense entry: Finance prepares (DRAFT → SUBMITTED), Admin approves. Approved entries are final (DB trigger).
+model Expense {
+  id                String    @id @default(cuid())
+  number            String    @unique
+  /// YYYY-MM-DD
+  spentOn           String
+  category          String
+  amount            Decimal
+  payee             String
+  mode              String
+  reference         String?
+  description       String
+  /// DRAFT, SUBMITTED, APPROVED, REJECTED
+  status            String    @default("DRAFT")
+  /// Duplicate / unusual-amount flags found at submission (shown to the approver)
+  flags             Json?
+  approvalRequestId String?
+  approvedById      String?
+  approvedAt        DateTime?
+  returnedNote      String?
+  createdById       String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, spentOn])
+  @@index([category, spentOn])
+  @@map("expenses")
 }
