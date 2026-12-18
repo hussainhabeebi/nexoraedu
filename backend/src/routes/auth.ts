@@ -100,8 +100,12 @@ const MFA_GENERIC = 'The code is incorrect or has expired. Please try again.';
 const MFA_CHALLENGE_MINUTES = 5;
 const MFA_MAX_ATTEMPTS = 5;
 const REFRESH_RACE_GRACE_MS = Number(process.env.REFRESH_RACE_GRACE_MS ?? 20_000);
-let dummy: Promise<string> | null = null;
-const dummyHash = () => (dummy ??= bcrypt.hash(crypto.randomBytes(16).toString('hex'), BCRYPT_COST));
+/**
+ * Compared against for unknown accounts so they take as long as real ones. A fixed cost-12 hash of a random
+ * string nobody knows: hashing a fresh one per Worker instance cost a second of CPU on the first sign-in.
+ */
+const DUMMY_HASH = '$2b$12$ecK49EXnN58C0.AgswpTlOVR1TAQiJSYY9lPtE/oIc9kjSYJ86Qya';
+const dummyHash = async () => DUMMY_HASH;
 
 async function userPayload(userId: string, mfaVerified: boolean) {
   const u = await loadAuthUser(userId);

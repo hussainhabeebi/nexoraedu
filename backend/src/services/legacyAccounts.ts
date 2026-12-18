@@ -16,7 +16,8 @@ export async function findLegacyAccounts(prisma: PrismaClient) {
   const users = await prisma.user.findMany({ where: { username: { in: LEGACY_DEFAULT_USERNAMES } }, select: { id: true, username: true, email: true, isActive: true, passwordHash: true, lastLoginAt: true } });
   const out = [];
   for (const u of users) {
-    const defaultPassword = u.passwordHash.startsWith('$2') && (await bcrypt.compare(LEGACY_DEFAULT_PASSWORD, u.passwordHash));
+    // Only active accounts can be risky, so inactive ones skip the bcrypt compare (about a second of Worker CPU each).
+    const defaultPassword = u.isActive && u.passwordHash.startsWith('$2') && (await bcrypt.compare(LEGACY_DEFAULT_PASSWORD, u.passwordHash));
     const demo = DEMO_USERNAMES.includes(u.username) && u.email.endsWith('@nexoraed.com');
     out.push({ id: u.id, username: u.username, email: u.email, isActive: u.isActive, lastLoginAt: u.lastLoginAt, defaultPassword, legacyDemo: demo, risky: u.isActive && (defaultPassword || demo) });
   }

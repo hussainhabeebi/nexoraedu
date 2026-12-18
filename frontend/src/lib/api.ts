@@ -125,7 +125,13 @@ export async function api<T = any>(path: string, opts: Opts = {}, retry = true):
     return res as any;
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    // Not JSON: an error page from Cloudflare (e.g. the server ran out of time) rather than from the API.
+    throw new ApiError(res.status, `The server did not answer properly (HTTP ${res.status}). Please wait a moment and try again. If this keeps happening, tell the administrator.`, 'BAD_RESPONSE');
+  }
   if (!res.ok) {
     const e = data.error ?? {};
     throw new ApiError(res.status, e.message || (res.status === 403 ? 'You do not have permission to do this.' : 'Something went wrong.'), e.code, e.fields, e.details, e.ref);
