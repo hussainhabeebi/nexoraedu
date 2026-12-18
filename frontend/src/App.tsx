@@ -51,6 +51,7 @@ const InternalMarks = L(() => import('./pages/staff/InternalMarks'));
 const TeachingReport = L(() => import('./pages/staff/TeachingReport'));
 const Administration = L(() => import('./pages/staff/Administration'));
 const Sales = L(() => import('./pages/staff/Sales'));
+const FinanceDesk = L(() => import('./pages/staff/FinanceDesk'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -134,6 +135,7 @@ export default function App() {
           <Route path="students/new" element={P(['students:manage'], <StudentNew />)} />
           <Route path="students/:id" element={P(['students:read', 'students:read_batch', 'students:read_own'], <StudentProfile />)} />
           <Route path="documents" element={P(['documents:verify'], <Documents />)} />
+          <Route path="finance-desk" element={P(['finance:read'], <FinanceDesk />)} />
           <Route path="finance/*" element={P(['finance:read'], <Finance />)} />
           <Route path="courses" element={P(['academics:read', 'masters:manage'], <Courses2 />)} />
           <Route path="batches" element={P(['academics:read'], <Batches />)} />

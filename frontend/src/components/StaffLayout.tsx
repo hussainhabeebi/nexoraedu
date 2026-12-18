@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award, BarChart3, Bell, Building2, Headset, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
+  Award, BarChart3, Bell, Building2, Headset, Landmark, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
   LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -32,7 +32,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/staff/documents', label: 'Document verification', icon: FileCheck2, perm: ['documents:verify'] },
     ],
   },
-  { title: 'Finance', items: [{ to: '/staff/finance', label: 'Fees & payments', icon: Wallet, perm: ['finance:read'] }] },
+  { title: 'Finance', items: [{ to: '/staff/finance', label: 'Fees & payments', icon: Wallet, perm: ['finance:read'] }, { to: '/staff/finance-desk', label: 'Follow-up, loans & expenses', icon: Landmark, perm: ['finance:read'] }] },
   {
     title: 'Academics',
     items: [

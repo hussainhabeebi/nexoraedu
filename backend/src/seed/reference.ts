@@ -74,6 +74,7 @@ export async function seedReference(prisma: PrismaClient) {
     ['CERTIFICATE', 'Certificate issue', [{ level: 1, role: 'exam_officer' }]],
     ['ATTENDANCE_EDIT', 'Late attendance edit', [{ level: 1, role: 'academic_manager' }]],
     ['INTERNAL_MARKS', 'Internal marks approval', [{ level: 1, role: 'admin' }]],
+    ['EXPENSE', 'Expense approval', [{ level: 1, role: 'admin' }]],
     ['EXAM_REATTEMPT', 'Exam re-attempt / eligibility exception', [{ level: 1, role: 'exam_officer' }]],
     // SRS 22.2: privileged role grants need a second Super Administrator (requesters cannot approve their own request).
     ['USER_PRIVILEGE', 'Privileged role grant', [{ level: 1, role: 'super_admin' }]],
