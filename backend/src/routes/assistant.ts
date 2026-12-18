@@ -163,7 +163,10 @@ r.get('/policies/:slug', ah(async (req, res) => {
 }));
 
 const policyInput = z.object({ title: z.string().trim().min(3).max(120), category: z.string().trim().min(2).max(60), body: z.string().trim().min(10).max(20000), published: z.boolean() });
-const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'policy';
+function slugify(s: string) {
+  const parts = s.toLowerCase().split(/[^a-z0-9]/).filter(Boolean);
+  return parts.join('-').slice(0, 60) || 'policy';
+}
 
 r.post('/policies', can('hr:manage'), ah(async (req, res) => {
   const d = policyInput.parse(req.body);

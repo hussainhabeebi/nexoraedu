@@ -57,11 +57,22 @@ export const PAGES: AppPage[] = [
   { path: '/staff/audit', label: 'Audit logs', about: 'audit log', perm: ['audit:read'] },
 ];
 
-/** Masks phone numbers, e-mail addresses and long ID numbers before a question leaves the server. */
+/** Masks phone numbers, e-mail addresses and long ID numbers before a question leaves the server (linear scans, no regex backtracking). */
 export function redact(q: string) {
-  return q
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
-    .replace(/\+?\d[\d -]{8,}\d/g, (m) => (m.replace(/\D/g, '').length >= 10 ? '[number]' : m));
+  const words = q.split(' ').map((t) => { const at = t.indexOf('@'); return at > 0 && t.indexOf('.', at) > at + 1 ? '[email]' : t; }).join(' ');
+  const isDigit = (c: string) => c >= '0' && c <= '9';
+  let out = '';
+  let i = 0;
+  while (i < words.length) {
+    if (!isDigit(words[i]) && words[i] !== '+') { out += words[i++]; continue; }
+    let j = i, digits = 0;
+    while (j < words.length && (isDigit(words[j]) || words[j] === ' ' || words[j] === '-' || words[j] === '+')) { if (isDigit(words[j])) digits++; j++; }
+    let k = j;
+    while (k > i && (words[k - 1] === ' ' || words[k - 1] === '-')) k--;
+    out += (digits >= 10 ? '[number]' : words.slice(i, k)) + words.slice(k, j);
+    i = j;
+  }
+  return out;
 }
 
 export const INTENTS = ['REPORT', 'POLICY', 'NAVIGATE', 'UNANSWERABLE'] as const;
