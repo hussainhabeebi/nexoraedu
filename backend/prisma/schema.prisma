@@ -105,6 +105,10 @@ model User {
   guardianOf         Guardian[]      @relation("GuardianUser")
   financeStudents    Student[]       @relation("FinanceOwner")
   checkIns           StaffCheckIn[]  @relation("CheckInUser")
+  staffRecord        StaffRecord?    @relation("StaffRecordUser")
+  salaries           StaffSalary[]   @relation("StaffSalaryUser")
+  leaveRequests      LeaveRequest[]  @relation("LeaveUser")
+  payrollLines       PayrollLine[]   @relation("PayrollLineUser")
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -1786,4 +1790,133 @@ model Expense {
   @@index([status, spentOn])
   @@index([category, spentOn])
   @@map("expenses")
+}
+
+// ───────────────────────────── HR (client document §5) and payroll (§6) ─────────────────────────────
+
+/** One HR record per staff member (profile, contract, documents). Personal data: every view is audit-logged. */
+model StaffRecord {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation("StaffRecordUser", fields: [userId], references: [id], onDelete: Restrict)
+  employeeCode    String?  @unique
+  /// FULL_TIME, PART_TIME, CONTRACT, VISITING
+  employmentType  String   @default("FULL_TIME")
+  /// Calendar dates "YYYY-MM-DD"
+  contractStart   String?
+  contractEnd     String?
+  probationEnd    String?
+  exitDate        String?
+  dateOfBirth     String?
+  address         String?
+  emergencyName   String?
+  emergencyPhone  String?
+  /// [{ name, received, expiresOn? }]
+  documents       Json     @default("[]")
+  /// Expected to check in on working days (missed check-ins count as absent)
+  checkInRequired Boolean  @default(true)
+  /// "HH:MM"; null = the academy's office start
+  shiftStart      String?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("staff_records")
+}
+
+/** Salary history (append-only). The salary for a month is the latest row whose effectiveFrom ("YYYY-MM") is not after it. */
+model StaffSalary {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation("StaffSalaryUser", fields: [userId], references: [id], onDelete: Restrict)
+  monthlyAmount Decimal
+  effectiveFrom String
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+
+  @@index([userId, effectiveFrom])
+  @@map("staff_salaries")
+}
+
+/** A leave request, decided through the approval queue. */
+model LeaveRequest {
+  id                String    @id @default(cuid())
+  userId            String
+  user              User      @relation("LeaveUser", fields: [userId], references: [id], onDelete: Restrict)
+  /// CASUAL, SICK, EARNED, UNPAID
+  type              String
+  fromDate          String
+  toDate            String
+  halfDay           Boolean   @default(false)
+  /// Working days (holidays and days off excluded)
+  days              Float
+  reason            String
+  /// PENDING, APPROVED, REJECTED, CANCELLED
+  status            String    @default("PENDING")
+  approvalRequestId String?
+  decidedById       String?
+  decidedAt         DateTime?
+  decisionNote      String?
+  flags             Json      @default("[]")
+  /// [{ sessionId, fromFacultyId, toFacultyId, at, by }]
+  cover             Json      @default("[]")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId, fromDate])
+  @@index([status, fromDate])
+  @@map("leave_requests")
+}
+
+/** One payroll per month: HR prepares and sends the inputs, Finance builds the salary sheet, Admin approves. */
+model PayrollRun {
+  id                String        @id @default(cuid())
+  /// "YYYY-MM"
+  month             String        @unique
+  /// DRAFT (HR inputs), INPUTS_SENT (with Finance), SUBMITTED (waiting for Admin), APPROVED
+  status            String        @default("DRAFT")
+  workingDays       Float
+  preparedById      String
+  inputsSentById    String?
+  inputsSentAt      DateTime?
+  approvalRequestId String?
+  approvedById      String?
+  approvedAt        DateTime?
+  returnedNote      String?
+  lines             PayrollLine[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@map("payroll_runs")
+}
+
+model PayrollLine {
+  id              String     @id @default(cuid())
+  runId           String
+  run             PayrollRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  userId          String
+  user            User       @relation("PayrollLineUser", fields: [userId], references: [id], onDelete: Restrict)
+  /// Working days while employed in the month
+  workingDays     Float
+  presentDays     Float
+  paidLeaveDays   Float
+  unpaidLeaveDays Float
+  absentDays      Float
+  lateCount       Int        @default(0)
+  /// Loss-of-pay days (unpaid leave + absent), adjustable by HR with a note
+  lopDays         Float
+  adjustNote      String?
+  monthlySalary   Decimal?
+  baseAmount      Decimal?
+  lopDeduction    Decimal?
+  allowances      Decimal    @default(0)
+  deductions      Decimal    @default(0)
+  net             Decimal?
+  financeNote     String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([runId, userId])
+  @@map("payroll_lines")
 }

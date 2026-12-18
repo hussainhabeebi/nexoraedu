@@ -5,7 +5,8 @@ import { transferEnrollment } from './enrollments';
 import { applyDiscount, cancelPayment } from './finance';
 import { applyFeeAdjustment, rejectFeeAdjustment } from './feeAdjustments';
 import { getSettings } from '../lib/settings';
-import { notifyLater } from './notify';
+import { notifyLater, notifyUser } from './notify';
+import { background } from '../lib/background';
 import { computeResult } from './exams';
 import { badRequest } from '../lib/http';
 
@@ -135,6 +136,38 @@ export function registerHandlers() {
       // Returned: back to draft for correction. Rejected: kept on record as rejected.
       if (last?.action === 'REJECT') await tx.expense.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'REJECTED', returnedNote: last.comment ?? 'Rejected by Admin' } });
       else await tx.expense.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'DRAFT', returnedNote: last?.comment ?? 'Returned by Admin', approvalRequestId: null } });
+    },
+  });
+
+  // Leave (HR phase): decided in the one approval queue; the staff member is told the outcome.
+  registerApprovalHandler('LEAVE', {
+    onApprove: async (tx, r, actor) => {
+      const l = await tx.leaveRequest.findUniqueOrThrow({ where: { id: r.entityId } });
+      if (l.status !== 'PENDING') throw badRequest('This leave request is no longer pending.');
+      const last = await tx.approvalAction.findFirst({ where: { requestId: r.id }, orderBy: { createdAt: 'desc' }, select: { comment: true } });
+      await tx.leaveRequest.update({ where: { id: l.id }, data: { status: 'APPROVED', decidedById: actor, decidedAt: new Date(), decisionNote: last?.comment ?? null } });
+      background(() => notifyUser(l.userId, 'Leave approved', `Your leave from ${l.fromDate.split('-').reverse().join('-')} to ${l.toDate.split('-').reverse().join('-')} is approved.`, '/staff/my-hr'));
+    },
+    onReject: async (tx, r) => {
+      const last = await tx.approvalAction.findFirst({ where: { requestId: r.id }, orderBy: { createdAt: 'desc' }, select: { comment: true, action: true, userId: true } });
+      const note = last?.comment ? `${last.action === 'RETURN' ? 'Returned: ' : ''}${last.comment}` : last?.action === 'RETURN' ? 'Returned for changes; please apply again' : 'Not approved';
+      const l = await tx.leaveRequest.findUniqueOrThrow({ where: { id: r.entityId } });
+      if (l.status !== 'PENDING') return;
+      await tx.leaveRequest.update({ where: { id: l.id }, data: { status: 'REJECTED', decidedById: last?.userId ?? null, decidedAt: new Date(), decisionNote: note } });
+      background(() => notifyUser(l.userId, 'Leave not approved', `Your leave from ${l.fromDate.split('-').reverse().join('-')}: ${note}`, '/staff/my-hr'));
+    },
+  });
+
+  // Monthly payroll: Finance prepares, Admin approves; a returned or rejected sheet goes back to Finance with the note.
+  registerApprovalHandler('PAYROLL', {
+    onApprove: async (tx, r, actor) => {
+      const run = await tx.payrollRun.findUniqueOrThrow({ where: { id: r.entityId } });
+      if (run.status !== 'SUBMITTED') throw badRequest('This payroll is no longer waiting for approval.');
+      await tx.payrollRun.update({ where: { id: run.id }, data: { status: 'APPROVED', approvedById: actor, approvedAt: new Date() } });
+    },
+    onReject: async (tx, r) => {
+      const last = await tx.approvalAction.findFirst({ where: { requestId: r.id }, orderBy: { createdAt: 'desc' }, select: { comment: true, action: true } });
+      await tx.payrollRun.updateMany({ where: { id: r.entityId, status: 'SUBMITTED' }, data: { status: 'INPUTS_SENT', approvalRequestId: null, returnedNote: last?.comment ?? (last?.action === 'REJECT' ? 'Rejected by Admin' : 'Returned by Admin') } });
     },
   });
 

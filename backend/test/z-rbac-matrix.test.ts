@@ -54,7 +54,10 @@ const TEACH_ALL: Role[] = ['sa', 'mgmt', 'admin', 'acad']; // every teacher's da
 const REMARKS_R: Role[] = ['sa', 'admin', 'couns', 'acad', 'fac']; // counsellor read-only (client document, Faculty roles)
 // WhatsApp broadcasts (whatsapp:broadcast): campaign roles; templates + media editable by them and Super Admin.
 const WA_B: Role[] = ['sa', 'admin', 'sales', 'finmgr', 'acad'];
-const PARENT: Role[] = ['sa', 'parent']; // Super Admin oversight: sees no children unless linked
+const PARENT: Role[] = ['sa', 'parent'];
+const HR: Role[] = ['sa', 'admin']; // hr:read / hr:manage (plus the HR Manager role, not in this matrix)
+const PAY_R: Role[] = ['sa', 'admin', 'finmgr']; // payroll:read (Admin approves) or payroll:manage
+const PAY_M: Role[] = ['sa', 'finmgr']; // Finance prepares the salary sheet // Super Admin oversight: sees no children unless linked
 
 const MATRIX: Record<string, Exp> = {
   // ── Sign-in & self-service ──
@@ -181,6 +184,14 @@ const MATRIX: Record<string, Exp> = {
   // its own permission inside); overview for Admin, Academic Manager and Management.
   'GET /administration/clashes': CHECKIN_M, 'GET /administration/unusual-activity': AUDIT, 'POST /administration/reminders': CHECKIN_M,
   'POST /administration/ask': STAFF, 'GET /administration/overview': ['sa', 'mgmt', 'admin', 'acad'],
+  // HR (client document §5): every staff member sees only their own record and applies for leave; HR and Admin
+  // (hr:read / hr:manage) see all records; salaries only with payroll permissions (Admin reads, Finance Manager sets).
+  'GET /hr/meta': STAFF, 'PUT /hr/settings': HR, 'GET /hr/me': STAFF, 'PATCH /hr/me': STAFF,
+  'GET /hr/staff': HR, 'POST /hr/staff/records': HR, 'GET /hr/staff/:userId': HR, 'PUT /hr/staff/:userId': HR,
+  'GET /hr/staff/:userId/salaries': PAY_R, 'POST /hr/staff/:userId/salaries': PAY_M, 'GET /hr/attendance': HR,
+  'POST /hr/leave': STAFF, 'GET /hr/leave': HR, 'GET /hr/leave/:id': STAFF, 'POST /hr/leave/:id/cancel': STAFF, 'POST /hr/leave/:id/cover': ['sa', 'admin', 'acad'],
+  'GET /hr/payroll': PAY_R, 'GET /hr/payroll/:month': PAY_R, 'POST /hr/payroll/:month/prepare': HR, 'PATCH /hr/payroll/:month/lines/:id/inputs': HR,
+  'POST /hr/payroll/:month/send': HR, 'POST /hr/payroll/:month/reopen': HR, 'POST /hr/payroll/:month/recalculate': PAY_M, 'PATCH /hr/payroll/:month/lines/:id/pay': PAY_M, 'POST /hr/payroll/:month/submit': PAY_M,
   // ── WhatsApp AI chatbot (Admin / Super Admin) ──
   'GET /admin/chatbot': CHATBOT, 'PUT /admin/chatbot': CHATBOT, 'POST /admin/chatbot/test': CHATBOT, 'GET /admin/chatbot/events': CHATBOT, 'POST /admin/chatbot/conversations/:conversationId/resume': CHATBOT,
   // ── Parent portal (linked children's fees and receipts only) ──
@@ -192,7 +203,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance' };
+  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');
