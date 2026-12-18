@@ -30,6 +30,8 @@ export const REPORT_COLUMNS: Record<string, string[]> = {
   'loan-status': ['Course', 'Batch', 'ID', 'Student', 'Bank', 'Stage', 'Days in stage', 'Requested', 'Sanctioned', 'Missing documents', 'Flags', 'Follow-up'],
   'emi-due': ['Course', 'Batch', 'ID', 'Student', 'Due date', 'Amount', 'Paid', 'Balance', 'Status'],
   'expenses': ['Number', 'Date', 'Category', 'Payee', 'Amount', 'Mode', 'Status', 'Description'],
+  'staff-leave': ['Staff', 'Department', 'Type', 'From', 'To', 'Days', 'Status', 'Reason'],
+  'staff-hr-attendance': ['Staff', 'Department', 'Working days', 'Present', 'Late', 'Paid leave', 'Unpaid leave', 'Missed check-in', 'Flags'],
   'sales-callers': ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
   'documents-pending': ['Course', 'Batch', 'ID', 'Student', 'Missing', 'Awaiting verification', 'Rejected'],
 };

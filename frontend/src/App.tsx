@@ -52,6 +52,8 @@ const TeachingReport = L(() => import('./pages/staff/TeachingReport'));
 const Administration = L(() => import('./pages/staff/Administration'));
 const Sales = L(() => import('./pages/staff/Sales'));
 const FinanceDesk = L(() => import('./pages/staff/FinanceDesk'));
+const HR = L(() => import('./pages/staff/HR'));
+const MyHr = L(() => import('./pages/staff/MyHr'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
 const ExamDetail = L(() => import('./pages/staff/ExamDetail'));
@@ -142,6 +144,8 @@ export default function App() {
           <Route path="batches/:id" element={P(['academics:read', 'students:read'], <BatchDetail />)} />
           <Route path="timetable" element={P(['academics:read', 'attendance:mark'], <Timetable />)} />
           <Route path="check-in" element={<CheckIn />} />
+          <Route path="my-hr" element={<MyHr />} />
+          <Route path="hr" element={P(['hr:read', 'hr:manage', 'payroll:read', 'payroll:manage'], <HR />)} />
           <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
           <Route path="lesson-plans" element={P(['academics:read', 'attendance:mark'], <LessonPlans />)} />
           <Route path="daily-update" element={P(['academics:read', 'attendance:mark', 'academics:manage'], <DailyUpdate />)} />

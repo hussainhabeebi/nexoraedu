@@ -14,7 +14,7 @@ export async function seedReference(prisma: PrismaClient) {
     // Permissions are only set on create; later changes come from migrations or the role editor.
     await prisma.role.upsert({ where: { key: r.key }, create: { ...r, isSystem: true }, update: { isSystem: true, ...(r.key === 'super_admin' && { permissions: ['*'] }) } });
   }
-  for (const name of ['Sales & Counselling', 'Administration', 'Finance', 'Academics', 'Examinations', 'Management']) {
+  for (const name of ['Sales & Counselling', 'Administration', 'Finance', 'Academics', 'Examinations', 'Management', 'Human Resources']) {
     await prisma.department.upsert({ where: { name }, create: { name }, update: {} });
   }
   await prisma.branch.upsert({ where: { code: 'HQ' }, create: { code: 'HQ', name: 'Main Campus' }, update: {} });
@@ -75,6 +75,8 @@ export async function seedReference(prisma: PrismaClient) {
     ['ATTENDANCE_EDIT', 'Late attendance edit', [{ level: 1, role: 'academic_manager' }]],
     ['INTERNAL_MARKS', 'Internal marks approval', [{ level: 1, role: 'admin' }]],
     ['EXPENSE', 'Expense approval', [{ level: 1, role: 'admin' }]],
+    ['LEAVE', 'Leave request', [{ level: 1, role: 'admin' }]],
+    ['PAYROLL', 'Monthly payroll', [{ level: 1, role: 'admin' }]],
     ['EXAM_REATTEMPT', 'Exam re-attempt / eligibility exception', [{ level: 1, role: 'exam_officer' }]],
     // SRS 22.2: privileged role grants need a second Super Administrator (requesters cannot approve their own request).
     ['USER_PRIVILEGE', 'Privileged role grant', [{ level: 1, role: 'super_admin' }]],

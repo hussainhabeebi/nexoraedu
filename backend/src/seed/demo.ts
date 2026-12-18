@@ -55,6 +55,7 @@ export async function seedDemo(prisma: PrismaClient, e: NodeJS.ProcessEnv = proc
   await mkUser('faculty1', 'Vivek Sharma', 'faculty', 'Academics');
   await mkUser('faculty2', 'Divya Raj', 'faculty', 'Academics');
   await mkUser('examofficer', 'Suresh Kumar', 'exam_officer', 'Examinations');
+  await mkUser('hrmgr', 'Nisha Varghese', 'hr_manager', 'Human Resources');
 
   const courses = [
     { code: 'FSD', name: 'Full Stack Web Development', category: 'Technology', durationMonths: 6, defaultInstallments: 3, summary: 'Build production-grade web apps with React, Node.js and PostgreSQL.', highlights: ['Live projects', 'Placement support', 'Industry mentors'], eligibility: 'Plus Two / any degree', fee: [['Admission fee', 5000, 0], ['Tuition fee', 45000, 18], ['Exam fee', 2000, 0]], subjects: [['WEB', 'Web Fundamentals', ['HTML & CSS', 'JavaScript', 'Responsive design']], ['FE', 'Front-end with React', ['Components & hooks', 'State management', 'Routing']], ['BE', 'Back-end with Node.js', ['Express & REST', 'Databases & SQL', 'Auth & security']]] },

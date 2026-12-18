@@ -328,6 +328,27 @@ export const REPORTS: Record<string, { title: string; perm: string[]; run: Repor
     run: async ({ from, to }) => (await prisma.expense.findMany({ where: { spentOn: { gte: from.toISOString().slice(0, 10), lte: to.toISOString().slice(0, 10) } }, orderBy: { spentOn: 'asc' } }))
       .map((e) => ({ Number: e.number, Date: e.spentOn, Category: e.category, Payee: e.payee, Amount: Number(e.amount), Mode: e.mode, Status: e.status, Description: e.description })),
   },
+  'staff-leave': {
+    title: 'Staff leave', perm: ['hr:read'], columns: ['Staff', 'Department', 'Type', 'From', 'To', 'Days', 'Status', 'Reason'],
+    run: async ({ from, to }) => {
+      const { LEAVE_TYPES } = await import('../services/hr');
+      const f = from.toISOString().slice(0, 10), t = to.toISOString().slice(0, 10);
+      return (await prisma.leaveRequest.findMany({ where: { fromDate: { lte: t }, toDate: { gte: f } }, include: { user: { select: { name: true, department: { select: { name: true } } } } }, orderBy: { fromDate: 'asc' } }))
+        .map((l) => ({ Staff: l.user.name, Department: l.user.department?.name ?? '', Type: (LEAVE_TYPES as any)[l.type]?.label ?? l.type, From: l.fromDate, To: l.toDate, Days: l.days, Status: l.status, Reason: l.reason }));
+    },
+  },
+  'staff-hr-attendance': {
+    title: 'Staff attendance, leave and flags (HR, month of the start date)', perm: ['hr:read'], columns: ['Staff', 'Department', 'Working days', 'Present', 'Late', 'Paid leave', 'Unpaid leave', 'Missed check-in', 'Flags'],
+    run: async ({ from }) => {
+      const { monthAttendance, attendanceFlags } = await import('../services/hr');
+      const { getSettings } = await import('../lib/settings');
+      const hr = (await getSettings()).hr;
+      const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(from).slice(0, 7);
+      const users = await prisma.user.findMany({ where: { isActive: true, roles: { some: { role: { key: { notIn: ['student', 'parent'] } } } } }, select: { id: true, name: true, department: { select: { name: true } } }, orderBy: { name: 'asc' } });
+      const att = await monthAttendance(users.map((u) => u.id), month);
+      return users.map((u) => { const a = att.get(u.id)!; return { Staff: u.name, Department: u.department?.name ?? '', 'Working days': a.summary.workingDays, Present: a.summary.present, Late: a.summary.late, 'Paid leave': a.summary.paidLeave, 'Unpaid leave': a.summary.unpaidLeave, 'Missed check-in': a.summary.absent, Flags: attendanceFlags(a.summary, a.days, hr).join('; ') }; });
+    },
+  },
   'sales-callers': {
     title: 'Sales by caller', perm: ['leads:read_all'], columns: ['Caller', 'New leads', 'Calls made', 'Connected', 'Connect %', 'Interested', 'Follow-ups due', 'Overdue', 'Conversions', 'Messages sent'],
     run: async ({ from, to }) => (await import('./sales')).salesReport(from, to).then((r) => r.rows),

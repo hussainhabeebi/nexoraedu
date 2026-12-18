@@ -65,6 +65,16 @@ export const DEFAULT_SETTINGS = {
   /** attendanceEarlyWarningMargin: points above the threshold within which a falling attendance is flagged early. */
   /** aiStudentDataEnabled: AI summaries that read student data (remarks). Off until the data-privacy review is done (client document §8). */
   academics: { attendanceThreshold: 75, attendanceEditWindowHours: 24, attendanceEarlyWarningMargin: 5, aiStudentDataEnabled: false },
+  /**
+   * HR (client document §5). workDays: 0 = Sunday … 6 = Saturday. officeStart: check-in time for staff without a
+   * class that day (teachers are late against their first class). leaveAllowances: paid days per leave year, which
+   * starts in leaveYearStartMonth (1 = January). holidays: academy holidays, "YYYY-MM-DD".
+   */
+  hr: {
+    workDays: [1, 2, 3, 4, 5, 6] as number[], officeStart: '09:30', lateGraceMinutes: 10, leaveYearStartMonth: 1,
+    leaveAllowances: { CASUAL: 12, SICK: 12, EARNED: 15 } as Record<string, number>, holidays: [] as string[],
+    contractAlertDays: 30, lateFlagCount: 3, missedFlagCount: 2,
+  },
   exams: { minAttendanceForExam: 0, requireFeesCleared: false, gradeScale: [
     { min: 90, grade: 'A+' }, { min: 80, grade: 'A' }, { min: 70, grade: 'B+' }, { min: 60, grade: 'B' }, { min: 50, grade: 'C' }, { min: 40, grade: 'D' }, { min: 0, grade: 'F' },
   ] },
