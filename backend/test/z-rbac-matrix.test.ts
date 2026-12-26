@@ -73,7 +73,7 @@ const MATRIX: Record<string, Exp> = {
   // registered broadcast media only (WhatsApp downloads it)
   'POST /public/applications': PUBLIC,
   'GET /public/careers': PUBLIC, 'POST /public/careers/:id/apply': PUBLIC, // careers page (recruitment)
-  'GET /public/applications/status': PUBLIC, 'GET /public/certificates/verify/:code': PUBLIC,
+  'GET /public/applications/status': PUBLIC, 'GET /public/certificates/verify/:code': PUBLIC, 'GET /public/id-cards/verify/:token': PUBLIC,
   'POST /webhooks/chatwoot': PUBLIC, 'POST /webhooks/website-leads': PUBLIC, 'POST /webhooks/payment': PUBLIC,
   // ── Administration: Users/Roles (SA CRUD, Mgmt R, Admin CRU; roles/workflows SA only) ──
   'GET /admin/users': USERS_R, 'POST /admin/users': USERS_W, 'PATCH /admin/users/:id': USERS_W, 'POST /admin/users/:id/reset-password': USERS_W,
@@ -115,7 +115,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /academics/assignments': ACD_R, 'POST /academics/assignments': ACD_F, 'GET /academics/assignments/:id/submissions': ACD_F, 'PATCH /academics/submissions/:id': ACD_F,
   // ── Finance (Mgmt R, Admin R, FinMgr CRUDA, FinStaff CRU) ──
   'GET /finance/students/:id/account': FIN_R, 'POST /finance/students/:id/fee-plan': FIN_M, 'POST /finance/payments': FIN_C, 'GET /finance/payments': FIN_R,
-  'GET /finance/payments/:id/receipt.pdf': FIN_R, 'POST /finance/payments/:id/cancel-request': FIN_C, 'POST /finance/discounts': FIN_C,
+  'GET /finance/payments/:id/receipt.pdf': FIN_R, 'GET /finance/receipts/bundle.pdf': FIN_R, 'POST /finance/payments/:id/resend-receipt': FIN_C, 'GET /id-cards/students': STU_W, 'GET /id-cards/students/cards.pdf': STU_W, 'GET /id-cards/staff': HR, 'GET /id-cards/staff/cards.pdf': HR, 'POST /id-cards/:id/reissue': STU_W, 'POST /finance/payments/:id/cancel-request': FIN_C, 'POST /finance/discounts': FIN_C,
   'POST /finance/refunds': FIN_C, 'POST /finance/refunds/:id/pay': FIN_M, 'GET /finance/refunds': FIN_R, 'GET /finance/outstanding': FIN_R,
   'GET /finance/collections': FIN_R, 'POST /finance/reminders/run': FIN_M, 'GET /finance/summary': FIN_R, 'GET /finance/collectors': FIN_R, 'GET /finance/students/:id/fee-months': FIN_R, 'PUT /finance/students/:id/finance-owner': FIN_M, 'POST /finance/reminders/send': FIN_C, 'GET /finance/reminders': FIN_R, 'POST /finance/reminders/:id/retry': FIN_C,
   'POST /finance/adjustments': FIN_C, 'GET /finance/adjustments': FIN_R, // SRS 22.6: request = Finance Staff/Manager
@@ -151,7 +151,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /whatsapp/opt-outs': WA_B, 'POST /whatsapp/opt-outs': WA, 'DELETE /whatsapp/opt-outs/:phone': WA,
   // ── Student portal (own records only) ──
   'GET /portal/me': STUDENT, 'GET /portal/enrollments': STUDENT, 'GET /portal/timetable': STUDENT, 'GET /portal/attendance': STUDENT, 'GET /portal/fees': STUDENT,
-  'GET /portal/payments/:id/receipt.pdf': STUDENT, 'GET /portal/materials': STUDENT, 'GET /portal/assignments': STUDENT, 'POST /portal/assignments/:id/submit': STUDENT,
+  'GET /portal/payments/:id/receipt.pdf': STUDENT, 'GET /portal/id-card.pdf': STUDENT, 'GET /portal/materials': STUDENT, 'GET /portal/assignments': STUDENT, 'POST /portal/assignments/:id/submit': STUDENT,
   'GET /portal/results': STUDENT, 'GET /portal/certificates': STUDENT, 'GET /portal/certificates/:id/pdf': STUDENT, 'GET /portal/exams': STUDENT,
   // ── Staff check-in (any staff member checks in; Admin / Academic Manager manage) ──
   'GET /checkin/points/resolve': STAFF, 'GET /checkin/me': STAFF, 'POST /checkin': STAFF, 'POST /checkin/checkout': STAFF, 'GET /checkin/access': ALL,
@@ -213,7 +213,7 @@ const MATRIX: Record<string, Exp> = {
 /** Route inventory read from source: mount prefixes from app.ts, handlers from each router file. */
 function inventory(): string[] {
   const src = path.resolve(__dirname, '../src');
-  const mounts: Record<string, string> = { auth: '/auth', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr', assistant: '/assistant', recruitment: '/recruitment' };
+  const mounts: Record<string, string> = { auth: '/auth', idCards: '/id-cards', public: '/public', webhooks: '/webhooks', admin: '/admin', academics: '/academics', crm: '/crm', students: '/students', finance: '/finance', exams: '/exams', approvals: '/approvals', notifications: '/notifications', whatsapp: '/whatsapp', waBroadcasts: '/whatsapp', dashboard: '/dashboard', portal: '/portal', parent: '/parent', chatbot: '/admin/chatbot', checkin: '/checkin', teaching: '/teaching', classwork: '/classwork', teachingReports: '/classwork', administration: '/administration', sales: '/sales', financeDesk: '/finance', hr: '/hr', assistant: '/assistant', recruitment: '/recruitment' };
   const out: string[] = [];
   for (const f of fs.readdirSync(path.join(src, 'routes'))) {
     const name = f.replace(/\.ts$/, '');

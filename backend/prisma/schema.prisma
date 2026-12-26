@@ -2116,3 +2116,24 @@ model FileCheck {
 
   @@map("file_checks")
 }
+
+/// ID cards (students and staff). Never deleted; reissuing revokes the old card. kind: STUDENT | STAFF.
+model IdCard {
+  id            String    @id @default(cuid())
+  kind          String
+  /// Student.id or User.id
+  subjectId     String
+  cardNumber    String    @unique
+  /// Random token in the QR code (public verification page)
+  token         String    @unique
+  /// "YYYY-MM-DD"
+  validUntil    String?
+  issuedById    String?
+  issuedByName  String?
+  issuedAt      DateTime  @default(now())
+  revokedAt     DateTime?
+  revokedReason String?
+
+  @@index([kind, subjectId])
+  @@map("id_cards")
+}
