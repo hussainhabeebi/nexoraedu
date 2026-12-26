@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Award, BarChart3, Bell, Building2, Headset, Landmark, CalendarCheck, IdCard, BookMarked, Briefcase, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
+  Award, BarChart3, Contact, Bell, Building2, Headset, Landmark, CalendarCheck, IdCard, BookMarked, Briefcase, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
   LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -59,6 +59,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { to: '/staff/policies', label: 'Policies & handbook', icon: BookMarked },
       { to: '/staff/hr', label: 'Staff, leave & payroll', icon: IdCard, perm: ['hr:read', 'hr:manage', 'payroll:read', 'payroll:manage'] },
       { to: '/staff/recruitment', label: 'Recruitment', icon: Briefcase, perm: ['hr:read', 'hr:manage'] },
+      { to: '/staff/id-cards', label: 'ID cards & receipts', icon: Contact, perm: ['students:manage', 'hr:manage', 'finance:read'] },
     ],
   },
   {

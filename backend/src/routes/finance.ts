@@ -138,6 +138,32 @@ r.get('/payments', can('finance:read'), ah(async (req, res) => {
  * CANCELLED in the title and across the page; a pending cancellation is noted.
  */
 export async function receiptPdf(paymentId: string, out: NodeJS.WritableStream) {
+  if (!(await prisma.payment.count({ where: { id: paymentId } }))) throw notFound('Payment not found'); // before any PDF bytes go out
+  const doc = new PDFDocument({ size: 'A5', margin: 36 });
+  doc.pipe(out);
+  try {
+    await drawReceipt(doc, paymentId);
+  } finally {
+    doc.end();
+  }
+}
+
+/** Many receipts in one PDF, one per page (Receipts section: "Download all"). */
+export async function receiptsBundlePdf(paymentIds: string[], out: NodeJS.WritableStream) {
+  const doc = new PDFDocument({ size: 'A5', margin: 36, autoFirstPage: false });
+  doc.pipe(out);
+  try {
+    for (const id of paymentIds) {
+      doc.addPage({ size: 'A5', margin: 36 });
+      await drawReceipt(doc, id);
+    }
+    if (!paymentIds.length) doc.addPage();
+  } finally {
+    doc.end();
+  }
+}
+
+async function drawReceipt(doc: PDFKit.PDFDocument, paymentId: string) {
   const p = await prisma.payment.findUnique({ where: { id: paymentId }, include: { student: { include: { course: true, batch: true } }, allocations: { include: { installment: true } } } });
   if (!p) throw notFound('Payment not found');
   const s = await getSettings();
@@ -145,8 +171,6 @@ export async function receiptPdf(paymentId: string, out: NodeJS.WritableStream) 
   const frozen = p.balanceAfter != null;
   const bal = frozen ? Number(p.balanceAfter) : await studentBalance(p.studentId);
   const cur = (n: number) => `${s.academy.currency} ${money(n).toFixed(2)}`;
-  const doc = new PDFDocument({ size: 'A5', margin: 36 });
-  doc.pipe(out);
   doc.rect(0, 0, doc.page.width, 6).fill('#4338ca');
   doc.fillColor('#4338ca').fontSize(18).text(s.academy.name, 36, 24);
   if (s.academy.tagline) doc.fillColor('#6366f1').fontSize(8).text(s.academy.tagline);
@@ -177,7 +201,6 @@ export async function receiptPdf(paymentId: string, out: NodeJS.WritableStream) 
     doc.opacity(1);
   }
   doc.moveDown(2).fillColor('#888').fontSize(7).font('Helvetica').text('This is a computer-generated receipt and does not require a signature.', { align: 'center' });
-  doc.end();
 }
 
 /** Receipt downloads are audit-logged (who, which receipt, through which portal). */
@@ -192,6 +215,36 @@ r.get('/payments/:id/receipt.pdf', can('finance:read'), ah(async (req, res) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${p.receiptNumber}.pdf"`);
   await receiptPdf(p.id, res);
+}));
+
+/** All receipts matching the Receipts-section filters in one PDF (max 300), audit-logged. */
+r.get('/receipts/bundle.pdf', can('finance:read'), ah(async (req, res) => {
+  if (!req.query.from || !req.query.to) throw badRequest('Choose a date range first.');
+  const where: any = {
+    ...(req.query.mode && { mode: String(req.query.mode) }),
+    ...(req.query.status && { status: String(req.query.status) }),
+    paidAt: { gte: new Date(String(req.query.from)), lte: new Date(String(req.query.to) + 'T23:59:59') },
+    ...(req.query.q && { OR: [{ receiptNumber: { contains: String(req.query.q) } }, { reference: { contains: String(req.query.q) } }, { student: { fullName: { contains: String(req.query.q) } } }] }),
+  };
+  const rows = await prisma.payment.findMany({ where, select: { id: true }, orderBy: { paidAt: 'asc' }, take: 301 });
+  if (!rows.length) throw badRequest('No receipts in this range.');
+  if (rows.length > 300) throw badRequest('More than 300 receipts: choose a shorter date range.');
+  await audit(prisma, req, 'DOWNLOAD', 'receipt', null, null, { bundle: rows.length, from: req.query.from, to: req.query.to, via: 'staff' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="receipts-${String(req.query.from)}-to-${String(req.query.to)}.pdf"`);
+  await receiptsBundlePdf(rows.map((x) => x.id), res);
+}));
+
+/** Send the payment confirmation (with receipt number) to the student again: in-app, e-mail, WhatsApp. */
+r.post('/payments/:id/resend-receipt', can('finance:collect'), ah(async (req, res) => {
+  const p = await prisma.payment.findUnique({ where: { id: req.params.id }, include: { student: { include: { lead: true } } } });
+  if (!p) throw notFound('Payment not found');
+  if (p.status === 'CANCELLED') throw badRequest('This receipt was cancelled.');
+  const st = p.student;
+  const bal = p.balanceAfter != null ? Number(p.balanceAfter) : await studentBalance(st.id);
+  notifyLater('payment.received', { userId: st.userId, name: st.fullName, email: st.email, phone: st.phone, conversationId: st.lead?.chatwootConversationId }, { name: st.fullName, amount: money(p.amount).toFixed(2), receipt: p.receiptNumber, balance: money(bal).toFixed(2), date: p.paidAt.toLocaleDateString('en-IN') });
+  await audit(prisma, req, 'RESEND', 'receipt', p.id, null, { receiptNumber: p.receiptNumber });
+  res.json({ sent: true });
 }));
 
 // Staff cannot edit/delete a posted payment — only request cancellation (§12 rules)

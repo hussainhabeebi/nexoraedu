@@ -18,6 +18,7 @@ import { atomic } from '../lib/db';
 import { verifyUnsubscribe } from '../services/sales';
 import { applicantSchema, createApplicant, notifyHrOfApplication, parseFormData } from './recruitment';
 import { CLOSED_STAGES } from '../services/recruitment';
+import { verifyCard } from '../services/idCards';
 
 const r = Router();
 const formLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false, store: new D1Store('form:'), message: { error: { code: 'RATE_LIMIT', message: 'Too many submissions. Please try again later.' } } });
@@ -132,6 +133,14 @@ r.get('/applications/status', formLimiter, ah(async (req, res) => {
   const course = await prisma.course.findUnique({ where: { id: app.courseId }, select: { name: true } });
   const st = app.studentId ? await prisma.student.findUnique({ where: { id: app.studentId }, select: { studentCode: true } }) : null;
   res.json({ code: app.code, status: app.status, course: course?.name, submittedAt: app.createdAt, studentCode: st?.studentCode ?? null });
+}));
+
+/** ID card QR codes open /verify/id/<token>: name, ID, role and whether the card is valid today, nothing more. */
+const idVerifyLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false, store: new D1Store('idverify:'), message: { error: { code: 'RATE_LIMIT', message: 'Too many checks. Please try again later.' } } });
+r.get('/id-cards/verify/:token', idVerifyLimiter, ah(async (req, res) => {
+  const token = req.params.token;
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return res.json({ valid: false, reason: 'NOT_FOUND' });
+  res.json(await verifyCard(token));
 }));
 
 r.get('/certificates/verify/:code', ah(async (req, res) => {

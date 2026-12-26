@@ -1,4 +1,5 @@
 /** Student self-service portal (SRS §6.11, UI-19) incl. online examination engine (EXM-08..11). */
+import { cardsPdf, studentCards } from '../services/idCards';
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
@@ -85,6 +86,17 @@ r.get('/payments/:id/receipt.pdf', ah(async (req, res) => {
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${p.receiptNumber}.pdf"`);
   await receiptPdf(p.id, res);
+}));
+
+/** The student's own ID card, once the academy has issued it. */
+r.get('/id-card.pdf', ah(async (req, res) => {
+  const s = await me(req);
+  const card = await prisma.idCard.findFirst({ where: { kind: 'STUDENT', subjectId: s.id, revokedAt: null } });
+  if (!card) throw notFound('Your ID card has not been issued yet. Please contact the office.');
+  const { cards } = await studentCards([s.id], null);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="id-card-${s.studentCode}.pdf"`);
+  await cardsPdf(cards, 'single', res);
 }));
 
 r.get('/materials', ah(async (req, res) => {

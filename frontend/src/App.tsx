@@ -56,6 +56,8 @@ const FinanceDesk = L(() => import('./pages/staff/FinanceDesk'));
 const HR = L(() => import('./pages/staff/HR'));
 const MyHr = L(() => import('./pages/staff/MyHr'));
 const Recruitment = L(() => import('./pages/staff/Recruitment'));
+const IdCardsReceipts = L(() => import('./pages/staff/IdCardsReceipts'));
+const VerifyId = L(() => import('./pages/public/VerifyId'));
 const Policies = L(() => import('./pages/staff/Policies'));
 const Attendance = L(() => import('./pages/staff/Attendance'));
 const Exams = L(() => import('./pages/staff/Exams'));
@@ -118,6 +120,7 @@ export default function App() {
           <Route path="careers" element={<Careers />} />
           <Route path="track" element={<Track />} />
           <Route path="verify" element={<Verify />} />
+          <Route path="verify/id/:token" element={<VerifyId />} />
           <Route path="contact" element={<Contact />} />
         </Route>
         <Route path="login" element={<Login portal="staff" />} />
@@ -153,6 +156,7 @@ export default function App() {
           <Route path="policies/:slug" element={<Policies />} />
           <Route path="hr" element={P(['hr:read', 'hr:manage', 'payroll:read', 'payroll:manage'], <HR />)} />
           <Route path="recruitment" element={P(['hr:read', 'hr:manage'], <Recruitment />)} />
+          <Route path="id-cards" element={P(['students:manage', 'hr:manage', 'finance:read'], <IdCardsReceipts />)} />
           <Route path="attendance-report" element={P(['academics:read', 'attendance:mark'], <AttendanceReport />)} />
           <Route path="lesson-plans" element={P(['academics:read', 'attendance:mark'], <LessonPlans />)} />
           <Route path="daily-update" element={P(['academics:read', 'attendance:mark', 'academics:manage'], <DailyUpdate />)} />
