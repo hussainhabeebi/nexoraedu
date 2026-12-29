@@ -1,9 +1,9 @@
 /**
- * WhatsApp inbox — 4-column workspace on the connected Chatwoot WhatsApp number.
+ * WhatsApp inbox — 3-column workspace on the connected Chatwoot WhatsApp number.
  *   1. Folders: connection, Mine / Unassigned / All, status, labels, broadcasting
  *   2. Conversation list: search, sort, unread, labels, priority, CRM badges
  *   3. Chat thread + composer
- *   4. Contact & CRM context (opens on hover)
+ *   Contact & CRM details open as a full sheet when the customer's name is clicked (ContactSheet).
  * Working in the list or chat tucks the left menus (staff sidebar + folders) into icon rails that open on hover.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -11,7 +11,7 @@ import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
 import {
-  AlarmClock, Archive, Check, CheckCircle2, CircleDot, Clock, ExternalLink, Flag, Inbox as InboxIcon, Library, MessageCircle, Megaphone, PanelRightOpen, Paperclip, Plus, Search, Settings2, StickyNote, User, Users, Wifi, WifiOff,
+  AlarmClock, Archive, Check, CheckCircle2, CircleDot, Clock, ExternalLink, Flag, Inbox as InboxIcon, Library, MessageCircle, Megaphone, Paperclip, Plus, Search, Settings2, StickyNote, User, Users, Wifi, WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -22,7 +22,6 @@ import type { StaffOutletContext } from '@/components/StaffLayout';
 import { Avatar, cx, Empty, PageLoader, Spinner, useDebounced } from '@/components/ui';
 import { ActiveBroadcasts } from '@/components/wa/WaKit';
 import InboxChat, { PRIORITIES } from './InboxChat';
-import InboxContext from './InboxContext';
 import ContactSheet from './ContactSheet';
 
 type Assignee = 'mine' | 'unassigned' | 'all';
@@ -58,11 +57,9 @@ export default function Inbox() {
   const dq = useDebounced(q.trim(), 400);
   const { menusHidden, setMenusHidden } = useOutletContext<StaffOutletContext>();
   const folders = useHoverOpen<HTMLDivElement>();
-  const details = useHoverOpen<HTMLElement>();
   const rail = menusHidden && !folders.open;
   // Not for dropdowns: moving the page under an open native select would misplace its options.
   const tuckMenus = (e: React.MouseEvent) => { if (!(e.target as Element).closest('select')) setMenusHidden(true); };
-  const [drawer, setDrawer] = useState(false);
   const [sheet, setSheet] = useState(false);
   // Drag the list's right edge to resize it (remembered in this browser; double-click resets).
   const [listW, setListW] = useState(() => { try { return Math.min(LIST_MAX, Math.max(LIST_MIN, Number(localStorage.getItem('nx.inbox.listW')) || LIST_DEFAULT)); } catch { return LIST_DEFAULT; } });
@@ -132,8 +129,8 @@ export default function Inbox() {
       <div className={cx(
         'grid h-[calc(100dvh-4rem)] min-h-[560px] overflow-hidden border-slate-200 bg-white transition-[grid-template-columns] duration-200 lg:grid-cols-[var(--list-w)_minmax(0,1fr)]',
         menusHidden
-          ? active ? 'xl:grid-cols-[56px_var(--list-w)_minmax(0,1fr)_40px]' : 'xl:grid-cols-[56px_var(--list-w)_minmax(0,1fr)]'
-          : active ? 'xl:grid-cols-[230px_var(--list-w)_minmax(0,1fr)_40px]' : 'xl:grid-cols-[230px_var(--list-w)_minmax(0,1fr)]',
+          ? 'xl:grid-cols-[56px_var(--list-w)_minmax(0,1fr)]'
+          : 'xl:grid-cols-[230px_var(--list-w)_minmax(0,1fr)]',
       )} style={{ '--list-w': `${listW}px` } as React.CSSProperties}>
         {/* ── Column 1: folders ── */}
         <div ref={folders.ref} {...folders.handlers} className="relative z-10 hidden min-h-0 xl:block">
@@ -265,7 +262,7 @@ export default function Inbox() {
         {/* ── Column 3: chat ── */}
         <section className={cx('min-h-0 min-w-0', !active && 'hidden lg:block')} onClick={tuckMenus}>
           {active ? (
-            <InboxChat key={active.id} conv={active} overview={o} onShowDetails={() => setDrawer(true)} onOpenContact={() => setSheet(true)} onBack={() => setActive(null)} onChanged={refresh} />
+            <InboxChat key={active.id} conv={active} overview={o} onOpenContact={() => setSheet(true)} onBack={() => setActive(null)} onChanged={refresh} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center bg-slate-50 p-8 text-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#25d366]/10 text-[#128c7e]"><MessageCircle className="h-8 w-8" /></div>
@@ -276,27 +273,8 @@ export default function Inbox() {
           )}
         </section>
 
-        {/* ── Column 4: context ── */}
-        {active && (
-          <aside ref={details.ref} {...details.handlers} className="relative z-10 hidden min-h-0 border-l border-slate-200 bg-slate-50 xl:block" aria-label="Contact details">
-            <button className="flex h-full w-full flex-col items-center gap-3 pt-5 text-slate-500" aria-label="Show contact details" aria-expanded={details.open}>
-              <PanelRightOpen className="h-4 w-4" />
-              <span className="text-xs font-medium [writing-mode:vertical-rl]">Contact details</span>
-            </button>
-            {/* Stays mounted while closed so a half-filled form is still there on the next hover. */}
-            <div className={cx('absolute inset-y-0 right-0 w-80 border-l border-slate-200 bg-white shadow-xl transition-[opacity,visibility] duration-150', details.open ? 'visible opacity-100' : 'invisible opacity-0')}>
-              <InboxContext convId={active.id} overview={o} onOpenConversation={setActive} />
-            </div>
-          </aside>
-        )}
       </div>
 
-      {/* Details drawer for screens narrower than 4 columns */}
-      {active && drawer && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30 xl:hidden" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
-          <div className="h-full w-[min(360px,92vw)] animate-fade-in bg-white shadow-xl"><InboxContext convId={active.id} overview={o} onOpenConversation={(id) => { setDrawer(false); setActive(id); }} onClose={() => setDrawer(false)} /></div>
-        </div>
-      )}
       {active && sheet && <ContactSheet convId={active.id} overview={o} onClose={() => setSheet(false)} onOpenConversation={setActive} />}
     </div>
   );

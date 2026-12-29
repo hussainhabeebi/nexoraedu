@@ -79,8 +79,8 @@ function Ticks({ m }: { m: any }) {
   return <Check className="h-3.5 w-3.5" aria-label="Sent" />;
 }
 
-export default function InboxChat({ conv, overview, onShowDetails, onOpenContact, onBack, onChanged }: {
-  conv: any; overview: any; onShowDetails: () => void; onOpenContact: () => void; onBack: () => void; onChanged: () => void;
+export default function InboxChat({ conv, overview, onOpenContact, onBack, onChanged }: {
+  conv: any; overview: any; onOpenContact: () => void; onBack: () => void; onChanged: () => void;
 }) {
   const qc = useQueryClient();
   const path = `/whatsapp/conversations/${conv.id}/messages`;
@@ -186,8 +186,7 @@ export default function InboxChat({ conv, overview, onShowDetails, onOpenContact
           {conv.status !== 'resolved'
             ? <button className="btn-success btn-sm" onClick={() => post('status', { status: 'resolved' }, 'Conversation resolved')}><CheckCircle2 className="h-4 w-4" /> <span className="hidden sm:inline">Resolve</span></button>
             : <button className="btn-secondary btn-sm" onClick={() => post('status', { status: 'open' }, 'Conversation reopened')}><RotateCcw className="h-4 w-4" /> Reopen</button>}
-          {/* On wide screens the details open by hovering the right edge instead. */}
-          <button className="btn-ghost btn-sm xl:hidden" onClick={onShowDetails} title="Show contact details"><PanelRightOpen className="h-4 w-4" /></button>
+          <button className="btn-ghost btn-sm" onClick={onOpenContact} title="Contact details" aria-label="Contact details"><PanelRightOpen className="h-4 w-4" /></button>
         </div>
       </header>
 
