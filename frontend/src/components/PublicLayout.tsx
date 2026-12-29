@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Mail, MapPin, Menu, MessageCircle, Phone, X } from 'lucide-react';
 import { useEffect } from 'react';
 import Logo from './Logo';
-import { cx } from './ui';
+import { cx, PageLoader } from './ui';
 import { useSite, waLink } from '@/lib/site';
 
 const NAV = [
@@ -55,7 +55,7 @@ export default function PublicLayout() {
           </div>
         )}
       </header>
-      <main id="main" className="flex-1"><Outlet /></main>
+      <main id="main" className="flex-1"><Suspense fallback={<PageLoader />}><Outlet /></Suspense></main>
       <footer className="bg-slate-950 text-slate-400">
         <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-4">
           <div className="md:col-span-2">

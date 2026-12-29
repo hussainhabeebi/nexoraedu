@@ -13,6 +13,7 @@ import { HttpError, forbidden } from './http';
 import { hasPerm, MFA_REQUIRED_ROLES } from './permissions';
 import { prisma } from './prisma';
 import { getSettings } from './settings';
+import { background } from './background';
 import { randomToken, sha256 } from './util';
 import { type Tx } from './db';
 
@@ -139,11 +140,16 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       throw new HttpError(401, 'Your session has expired. Please sign in again.', 'TOKEN_EXPIRED');
     }
     if (typeof p.sub !== 'string' || typeof p.sid !== 'string' || typeof p.av !== 'number') throw new HttpError(401, 'Your session has expired. Please sign in again.', 'TOKEN_EXPIRED');
-    // One query: session + the user's CURRENT authVersion/active flag. The permission cache below is only
-    // consulted after this check, so revocation is immediate (never served from a stale cache entry).
-    const s = await prisma.session.findUnique({ where: { id: p.sid }, include: { user: { select: { authVersion: true, isActive: true } } } });
+    // The session (with the user's CURRENT authVersion/active flag), the settings and the permission set are
+    // read at the same time: each is a separate database round trip, and waiting for them one by one made
+    // every request slower. The permissions are only USED after the session checks below pass, so revocation
+    // stays immediate (a stale permission entry can never let a revoked session through).
+    const [s, st, u] = await Promise.all([
+      prisma.session.findUnique({ where: { id: p.sid }, include: { user: { select: { authVersion: true, isActive: true } } } }),
+      getSettings(),
+      loadAuthUser(p.sub, p.av),
+    ]);
     const now = Date.now();
-    const st = await getSettings();
     // 0 = no inactivity sign-out (the session still ends at its absolute lifetime, SESSION_MAX_HOURS).
     const idleMs = st.security.sessionTimeoutMin > 0 ? st.security.sessionTimeoutMin * 60_000 : Infinity;
     if (!s || s.userId !== p.sub || s.revokedAt || s.expiresAt.getTime() < now) throw new HttpError(401, 'Your session has expired. Please sign in again.', 'SESSION_ENDED');
@@ -152,9 +158,12 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       throw new HttpError(401, 'You were signed out after a period of inactivity.', 'SESSION_IDLE');
     }
     if (!s.user.isActive || s.user.authVersion !== p.av) throw new HttpError(401, 'Your session has expired. Please sign in again.', 'SESSION_ENDED');
-    const u = await loadAuthUser(p.sub, p.av);
     if (!u) throw new HttpError(401, 'Your session has expired. Please sign in again.', 'SESSION_ENDED');
-    if (now - s.lastSeenAt.getTime() > LAST_SEEN_WRITE_MS) await prisma.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } });
+    // The "last seen" stamp (for the inactivity sign-out) is written after the response, not before it.
+    if (now - s.lastSeenAt.getTime() > LAST_SEEN_WRITE_MS) {
+      const seenAt = new Date();
+      background(() => prisma.session.update({ where: { id: s.id }, data: { lastSeenAt: seenAt } }));
+    }
     req.user = { ...u, sessionId: s.id, mfaVerified: s.mfaVerified };
     next();
   } catch (e) {

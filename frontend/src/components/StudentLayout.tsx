@@ -1,9 +1,10 @@
+import { Suspense } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BookOpen, CalendarDays, ClipboardCheck, Home, LogOut, Trophy, User, Wallet } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import Logo from './Logo';
 import { NotificationBell } from './StaffLayout';
-import { Avatar, cx } from './ui';
+import { Avatar, cx, PageLoader } from './ui';
 
 const NAV = [
   ['/student', 'Home', Home],
@@ -35,7 +36,7 @@ export default function StudentLayout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl animate-fade-in px-4 py-6"><Outlet /></main>
+      <main className="mx-auto max-w-6xl animate-fade-in px-4 py-6"><Suspense fallback={<PageLoader />}><Outlet /></Suspense></main>
       {/* Mobile bottom navigation (UI-19/20: touch-friendly) */}
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white md:hidden" aria-label="Student mobile">
         {NAV.slice(0, 5).map(([to, l, Icon]) => (
