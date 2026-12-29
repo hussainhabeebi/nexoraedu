@@ -94,7 +94,7 @@ const MATRIX: Record<string, Exp> = {
   'GET /crm/applications': LEADS_R, 'GET /crm/applications/:id': LEADS_R, 'POST /crm/leads/:id/application': LEADS_W,
   'PATCH /crm/applications/:id': APPS_W, 'POST /crm/applications/:id/admit': APPS_W,
   // ── Students (all staff R — scoped for counselor/faculty — Admin CRU) & documents (decision 2) ──
-  'GET /students': STAFF, 'POST /students': STU_W, 'POST /students/check-duplicate': APPS_W, 'GET /students/:id': STAFF,
+  'GET /students': STAFF, 'POST /students': STU_W, 'DELETE /students/:id': STU_W, 'POST /students/check-duplicate': APPS_W, 'GET /students/:id': STAFF,
   'PATCH /students/:id': STU_W, 'POST /students/:id/status': ['sa', 'admin', 'acad'], 'POST /students/:id/transfer': ['sa', 'admin', 'acad'],
   'POST /students/:id/guardians': STU_W, 'DELETE /students/:id/guardians/:gid': STU_W, 'POST /students/:id/education': STU_W,
   'DELETE /students/:id/education/:eid': STU_W, 'POST /students/:id/photo': STU_W, 'POST /students/:id/documents': STU_W,

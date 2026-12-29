@@ -16,13 +16,13 @@ r.use(can('portal:parent'));
 
 /** The student, if (and only if) it is linked to the signed-in parent. */
 async function child(req: Request, studentId: string) {
-  const g = await prisma.guardian.findFirst({ where: { userId: req.user!.id, studentId }, select: { relation: true, student: { select: { id: true, fullName: true, studentCode: true, status: true, course: { select: { name: true } }, batch: { select: { code: true } } } } } });
+  const g = await prisma.guardian.findFirst({ where: { userId: req.user!.id, studentId, student: { deletedAt: null } }, select: { relation: true, student: { select: { id: true, fullName: true, studentCode: true, status: true, course: { select: { name: true } }, batch: { select: { code: true } } } } } });
   if (!g) throw notFound('Student not found');
   return { ...g.student, relation: g.relation };
 }
 
 r.get('/children', ah(async (req, res) => {
-  const links = await prisma.guardian.findMany({ where: { userId: req.user!.id }, select: { relation: true, student: { select: { id: true, fullName: true, studentCode: true, status: true, course: { select: { name: true } }, batch: { select: { code: true } } } } } });
+  const links = await prisma.guardian.findMany({ where: { userId: req.user!.id, student: { deletedAt: null } }, select: { relation: true, student: { select: { id: true, fullName: true, studentCode: true, status: true, course: { select: { name: true } }, batch: { select: { code: true } } } } } });
   const items = await Promise.all(links.map(async (l) => ({ ...l.student, relation: l.relation, balance: await studentBalance(l.student.id) })));
   res.json({ items });
 }));

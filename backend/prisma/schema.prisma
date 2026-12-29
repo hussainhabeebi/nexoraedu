@@ -592,6 +592,10 @@ model Student {
   batchId           String?
   batch             Batch?           @relation(fields: [batchId], references: [id])
   admissionDate     DateTime         @default(now())
+  /// Set when an administrator deletes the student: hidden everywhere (lib/prisma.ts), history kept for audit
+  deletedAt         DateTime?
+  deletedById       String?
+  deletedReason     String?
   /// Finance Staff member assigned to collection and follow-ups for this student (NULL = unassigned)
   financeOwnerId    String?
   financeOwner      User?            @relation("FinanceOwner", fields: [financeOwnerId], references: [id])
@@ -615,6 +619,7 @@ model Student {
   updatedAt         DateTime         @updatedAt
 
   @@index([courseId, batchId, status])
+  @@index([deletedAt])
   @@map("students")
 }
 
