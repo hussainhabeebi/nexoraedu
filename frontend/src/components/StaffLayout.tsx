@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award, BarChart3, Contact, Bell, Building2, Headset, Landmark, CalendarCheck, IdCard, BookMarked, Briefcase, BookOpen, CalendarDays, CheckSquare, ClipboardCheck, FileCheck2, FileText, GraduationCap, KeyRound, LayoutDashboard, Layers, ListChecks,
   LogOut, Megaphone, Menu, MessageCircle, PhoneCall, Search, Settings, ShieldCheck, UserPlus, Users, Wallet, X, FileQuestion, QrCode, AlertTriangle, NotebookPen, ClipboardList, FlaskConical, Video, MessageSquareText, FileSpreadsheet, ClipboardPen, LineChart,
+  PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -153,8 +154,12 @@ export default function StaffLayout() {
   const [hidden, setMenusHidden] = useState(false);
   useEffect(() => { if (!isInbox) setMenusHidden(false); }, [isInbox]);
   const menusHidden = isInbox && hidden;
+  // "Collapse menu" keeps the menu as icons on every page (remembered in this browser); the inbox can also tuck it away.
+  const [mini, setMini] = useState(() => { try { return localStorage.getItem('nx.sidebar.mini') === '1'; } catch { return false; } });
+  const toggleMini = () => { const v = !mini; setMini(v); try { localStorage.setItem('nx.sidebar.mini', v ? '1' : '0'); } catch { /* private mode */ } };
+  const collapsed = mini || menusHidden;
   const side = useHoverOpen<HTMLElement>();
-  const rail = menusHidden && !side.open;
+  const rail = collapsed && !side.open;
 
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(...i.perm)) })).filter((g) => g.items.length);
   const sidebar = (rail = false) => (
@@ -179,14 +184,18 @@ export default function StaffLayout() {
   };
 
   return (
-    <div className={cx('min-h-screen transition-[padding] duration-200', menusHidden ? 'lg:pl-[60px]' : 'lg:pl-64')}>
+    <div className={cx('min-h-screen transition-[padding] duration-200', collapsed ? 'lg:pl-[60px]' : 'lg:pl-64')}>
       {/* When tucked away only the icons show; the contents keep their full width so nothing moves as it slides open. */}
-      <aside ref={side.ref} {...side.handlers} className={cx('fixed inset-y-0 left-0 z-30 hidden overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-200 lg:block', rail ? 'w-[60px]' : 'w-64', menusHidden && side.open && 'shadow-xl')}>
+      <aside ref={side.ref} {...side.handlers} className={cx('fixed inset-y-0 left-0 z-30 hidden overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-200 lg:block', rail ? 'w-[60px]' : 'w-64', collapsed && side.open && 'shadow-xl')}>
         <div className="flex h-full w-[255px] flex-col">
           <div className={cx('flex h-16 shrink-0 items-center border-b border-slate-100', rail ? 'px-3.5' : 'px-5')}>
             <Link to="/staff" aria-label="Dashboard">{rail ? <LogoMark /> : <Logo />}</Link>
           </div>
-          {sidebar(rail)}
+          <div className="min-h-0 flex-1">{sidebar(rail)}</div>
+          <button className="flex shrink-0 items-center gap-3 border-t border-slate-100 px-[22px] py-3 text-xs font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800" onClick={toggleMini} title={mini ? 'Keep menu open' : 'Collapse menu'} aria-label={mini ? 'Keep menu open' : 'Collapse menu'} aria-pressed={mini}>
+            {mini ? <PanelLeftOpen className="h-4 w-4 shrink-0" /> : <PanelLeftClose className="h-4 w-4 shrink-0" />}
+            <span className={cx('whitespace-nowrap transition-opacity', rail && 'opacity-0')}>{mini ? 'Keep menu open' : 'Collapse menu'}</span>
+          </button>
         </div>
       </aside>
       {open && (
