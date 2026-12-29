@@ -6,7 +6,7 @@
  *   4. Contact & CRM context (opens on hover)
  * Working in the list or chat tucks the left menus (staff sidebar + folders) into icon rails that open on hover.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
@@ -35,6 +35,8 @@ const SORTS = [
   { v: 'priority_desc', label: 'Priority' }, { v: 'waiting_since_asc', label: 'Waiting longest' },
 ];
 
+const LIST_MIN = 260, LIST_MAX = 480, LIST_DEFAULT = 330;
+
 const shortTime = (v?: string | null) => {
   if (!v) return '';
   const d = new Date(v);
@@ -60,6 +62,21 @@ export default function Inbox() {
   // Not for dropdowns: moving the page under an open native select would misplace its options.
   const tuckMenus = (e: React.MouseEvent) => { if (!(e.target as Element).closest('select')) setMenusHidden(true); };
   const [drawer, setDrawer] = useState(false);
+  // Drag the list's right edge to resize it (remembered in this browser; double-click resets).
+  const [listW, setListW] = useState(() => { try { return Math.min(LIST_MAX, Math.max(LIST_MIN, Number(localStorage.getItem('nx.inbox.listW')) || LIST_DEFAULT)); } catch { return LIST_DEFAULT; } });
+  const saveListW = (w: number) => { setListW(w); try { localStorage.setItem('nx.inbox.listW', String(w)); } catch { /* private mode */ } };
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const x0 = e.clientX, w0 = listW;
+    let w = w0;
+    const move = (ev: PointerEvent) => { w = Math.min(LIST_MAX, Math.max(LIST_MIN, w0 + ev.clientX - x0)); setListW(w); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.removeProperty('cursor'); document.body.style.removeProperty('user-select'); saveListW(w); };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   const [newLabel, setNewLabel] = useState<string | null>(null);
   const activeId = Number(sp.get('c')) || null;
   const setActive = (id: number | null) => setSp(id ? { c: String(id) } : {}, { replace: false });
@@ -83,6 +100,8 @@ export default function Inbox() {
   // Deep link (?c=) to a conversation that isn't in the current folder.
   const direct = useGet<any>(activeId && !items.some((c) => c.id === activeId) && !list.isLoading ? `/whatsapp/conversations/${activeId}` : null, { retry: false });
   const active = items.find((c) => c.id === activeId) ?? direct.data ?? null;
+  // Laptop screens: opening a chat (also from a link) tucks the menus away so the chat keeps a readable width.
+  useEffect(() => { if (activeId && window.matchMedia('(min-width: 1024px) and (max-width: 1439px)').matches) setMenusHidden(true); }, [activeId, setMenusHidden]);
   const refresh = () => qc.invalidateQueries({ predicate: (x) => String(x.queryKey[0]).startsWith('/whatsapp/conversations') || String(x.queryKey[0]).startsWith('/whatsapp/overview') });
 
   if (cfg.isLoading) return <PageLoader />;
@@ -109,11 +128,11 @@ export default function Inbox() {
   return (
     <div className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8">
       <div className={cx(
-        'grid h-[calc(100dvh-4rem)] min-h-[560px] overflow-hidden border-slate-200 bg-white transition-[grid-template-columns] duration-200 lg:grid-cols-[320px_minmax(0,1fr)]',
+        'grid h-[calc(100dvh-4rem)] min-h-[560px] overflow-hidden border-slate-200 bg-white transition-[grid-template-columns] duration-200 lg:grid-cols-[var(--list-w)_minmax(0,1fr)]',
         menusHidden
-          ? active ? 'xl:grid-cols-[56px_330px_minmax(0,1fr)_40px]' : 'xl:grid-cols-[56px_330px_minmax(0,1fr)]'
-          : active ? 'xl:grid-cols-[230px_330px_minmax(0,1fr)_40px]' : 'xl:grid-cols-[230px_330px_minmax(0,1fr)]',
-      )}>
+          ? active ? 'xl:grid-cols-[56px_var(--list-w)_minmax(0,1fr)_40px]' : 'xl:grid-cols-[56px_var(--list-w)_minmax(0,1fr)]'
+          : active ? 'xl:grid-cols-[230px_var(--list-w)_minmax(0,1fr)_40px]' : 'xl:grid-cols-[230px_var(--list-w)_minmax(0,1fr)]',
+      )} style={{ '--list-w': `${listW}px` } as React.CSSProperties}>
         {/* ── Column 1: folders ── */}
         <div ref={folders.ref} {...folders.handlers} className="relative z-10 hidden min-h-0 xl:block">
         <div className={cx('absolute inset-y-0 left-0 overflow-hidden border-r border-slate-200 bg-slate-50 transition-[width] duration-200', rail ? 'w-14' : 'w-[230px]', menusHidden && folders.open && 'shadow-xl')}>
@@ -174,7 +193,8 @@ export default function Inbox() {
         </div>
 
         {/* ── Column 2: conversation list ── */}
-        <aside className={cx('min-h-0 flex-col border-r border-slate-200', active ? 'hidden lg:flex' : 'flex')} onClick={tuckMenus} aria-label="Conversations">
+        <aside className={cx('relative min-h-0 flex-col border-r border-slate-200', active ? 'hidden lg:flex' : 'flex')} onClick={tuckMenus} aria-label="Conversations">
+          <div role="separator" aria-orientation="vertical" aria-label="Resize conversation list" title="Drag to resize · double-click to reset" onPointerDown={startResize} onClick={(e) => e.stopPropagation()} onDoubleClick={() => saveListW(LIST_DEFAULT)} className="absolute -right-1 top-0 z-20 hidden h-full w-2 cursor-col-resize transition-colors hover:bg-brand-300/50 active:bg-brand-400/50 lg:block" />
           <div className="space-y-2 border-b border-slate-200 p-3">
             <div className="flex items-center justify-between gap-2">
               <h1 className="truncate text-base font-bold">{folderTitle}</h1>
