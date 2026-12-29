@@ -1,19 +1,21 @@
 /**
- * Contact sheet: a wide slide-over that opens when the customer's name is clicked in the chat header.
- * One place to see who this is (lead or student), move the lead along its stages and plan the next step.
+ * Contact sheet: the one place for a contact's details, opened by clicking the customer's name (or the
+ * details button) in the chat header. Who this is (lead or student), lead stage, follow-up, broadcast
+ * subscription, conversation assignment / priority / labels, broadcasts received and past conversations.
  * Uses the same data and API rules as the contact column (closing a lead needs a reason; Admitted only
  * comes from the admission approval).
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Copy, ExternalLink, GraduationCap, MessageCircle, Phone, UserPlus, X } from 'lucide-react';
+import { BellOff, BellRing, CalendarPlus, Copy, ExternalLink, GraduationCap, Mail, MessageCircle, Pencil, Phone, UserPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCourses, useGet, useMasters, useMut } from '@/lib/hooks';
 import { ago, d, dt, inr, toLocalInput } from '@/lib/format';
 import { Avatar, Badge, cx, Spinner } from '@/components/ui';
+import { PRIORITIES } from './InboxChat';
 
 const STAGES: { v: string; label: string; icon: string; closes?: boolean; locked?: boolean }[] = [
   { v: 'NEW', label: 'New enquiry', icon: '🆕' },
@@ -52,13 +54,15 @@ export default function ContactSheet({ convId, overview, onClose, onOpenConversa
   const [closing, setClosing] = useState<{ status: string; reason: string } | null>(null);
   const [fu, setFu] = useState<{ dueAt: string; mode: string; note: string } | null>(null);
   const [newLead, setNewLead] = useState<{ name: string; courseId: string; notes: string } | null>(null);
+  const [editName, setEditName] = useState<string | null>(null);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', h);
     return () => document.removeEventListener('keydown', h);
   }, [onClose]);
-  useEffect(() => { setClosing(null); setFu(null); setNewLead(null); }, [convId]);
+  useEffect(() => { setClosing(null); setFu(null); setNewLead(null); setEditName(null); }, [convId]);
+  const post = (path: string, body: any, ok?: string) => api(path, { body }).then(() => { if (ok) toast.success(ok); refresh(); }).catch((e) => toast.error(e.message));
 
   const c = ctx.data;
   const lead = c?.lead && !c.lead.restricted ? c.lead : null;
@@ -72,7 +76,17 @@ export default function ContactSheet({ convId, overview, onClose, onOpenConversa
     success: (l: any) => `Lead ${l.code} created`, onSuccess: () => { setNewLead(null); refresh(); },
   });
 
+  const saveName = useMut(() => api(`/whatsapp/conversations/${convId}/contact`, { method: 'PUT', body: { name: editName } }), {
+    success: 'Contact updated', onSuccess: () => { setEditName(null); refresh(); },
+  });
+  const optToggle = useMut(() => (c.optOut
+    ? api(`/whatsapp/opt-outs/${encodeURIComponent(c.phone)}`, { method: 'DELETE' })
+    : api('/whatsapp/opt-outs', { body: { phone: c.phone, name: contact?.name, reason: 'Marked from the inbox' } })), {
+    success: () => (c.optOut ? 'Subscribed to broadcasts again' : 'Opted out of broadcasts'), onSuccess: refresh,
+  });
   const contact = c ? (c.contact ?? c.conversation.contact) : null;
+  const conv = c?.conversation;
+  const labels: any[] = overview?.labels ?? [];
   const name = contact?.name || contact?.phone || 'Contact';
   const phone = contact?.phone ?? '';
   const canEdit = can('leads:update') && !!lead && lead.status !== 'ADMITTED';
@@ -89,13 +103,27 @@ export default function ContactSheet({ convId, overview, onClose, onOpenConversa
         <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-5 py-4">
           <Avatar name={name} src={contact?.thumbnail} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xl font-bold leading-tight">{name}</p>
+            {editName === null ? (
+              <p className="flex items-center gap-1.5 text-xl font-bold leading-tight"><span className="truncate">{name}</span>{c && <button className="text-slate-400 hover:text-slate-700" onClick={() => setEditName(contact?.name ?? '')} aria-label="Edit name"><Pencil className="h-4 w-4" /></button>}</p>
+            ) : (
+              <form className="flex max-w-sm gap-1.5" onSubmit={(e) => { e.preventDefault(); saveName.mutate(undefined); }}>
+                <input className="input py-1 text-sm" value={editName} onChange={(e) => setEditName(e.target.value)} autoFocus aria-label="Contact name" />
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setEditName(null)}>Cancel</button>
+                <button className="btn-primary btn-sm" disabled={!editName.trim() || saveName.isPending}>Save</button>
+              </form>
+            )}
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-sm text-slate-500">
               <span className="font-mono">{phone}</span>
               {phone && <button className="text-slate-400 hover:text-slate-700" onClick={() => { navigator.clipboard?.writeText(phone); toast.success('Number copied'); }} aria-label="Copy number"><Copy className="h-3.5 w-3.5" /></button>}
               {lead?.createdAt && <span>· enquired {d(lead.createdAt)}</span>}
               {c?.student?.admissionDate && <span>· admitted {d(c.student.admissionDate)}</span>}
+              {contact?.email && <span className="inline-flex items-center gap-1">· <Mail className="h-3.5 w-3.5" />{contact.email}</span>}
             </p>
+            {c?.phone && (
+              <button className={cx('mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset', c.optOut ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-emerald-50 text-emerald-700 ring-emerald-200')} onClick={() => optToggle.mutate(undefined)} disabled={optToggle.isPending} title={c.optOut ? 'Click to subscribe again' : 'Click to opt out of broadcasts'}>
+                {c.optOut ? <><BellOff className="h-3.5 w-3.5" /> Opted out of broadcasts</> : <><BellRing className="h-3.5 w-3.5" /> Subscribed to broadcasts</>}
+              </button>
+            )}
           </div>
           <button className="btn-secondary btn-sm" onClick={onClose}><MessageCircle className="h-4 w-4" /> Chat</button>
           {phone && <a className="btn-sm inline-flex items-center gap-1.5 rounded-lg bg-[#25d366] px-3 font-semibold text-white hover:bg-[#1fb857]" href={`tel:${phone}`}><Phone className="h-4 w-4" /> Call</a>}
@@ -211,6 +239,61 @@ export default function ContactSheet({ convId, overview, onClose, onOpenConversa
                 </Card>
               )}
 
+              {/* This conversation */}
+              <Card title="Conversation" right={<span className="font-mono text-xs text-slate-500">#{conv.id}</span>}>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-xs text-slate-500">Assigned agent
+                    <select className="input mt-1 py-1.5 text-sm" value={conv.assignee?.id ?? ''} onChange={(e) => post(`/whatsapp/conversations/${convId}/assign`, { assigneeId: e.target.value ? Number(e.target.value) : null }, 'Assignment updated')}>
+                      <option value="">Unassigned</option>{(overview?.agents ?? []).map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    </select>
+                  </label>
+                  {!!overview?.teams?.length && (
+                    <label className="text-xs text-slate-500">Team
+                      <select className="input mt-1 py-1.5 text-sm" value={conv.team?.id ?? ''} onChange={(e) => post(`/whatsapp/conversations/${convId}/assign`, { teamId: e.target.value ? Number(e.target.value) : null }, 'Team updated')}>
+                        <option value="">No team</option>{overview.teams.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="text-xs text-slate-500">Priority
+                    <select className="input mt-1 py-1.5 text-sm" value={conv.priority ?? ''} onChange={(e) => post(`/whatsapp/conversations/${convId}/priority`, { priority: e.target.value || null }, 'Priority updated')}>
+                      <option value="">None</option>{PRIORITIES.map((p) => <option key={p.v} value={p.v}>{p.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <p className="mb-1.5 mt-4 text-xs text-slate-500">Labels</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {labels.map((l) => {
+                    const on = (conv.labels ?? []).includes(l.title);
+                    return (
+                      <button key={l.id} onClick={() => post(`/whatsapp/conversations/${convId}/labels`, { labels: on ? conv.labels.filter((x: string) => x !== l.title) : [...(conv.labels ?? []), l.title] })}
+                        className={cx('chip ring-1 ring-inset transition', on ? 'text-white ring-transparent' : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50')} style={on ? { backgroundColor: l.color } : undefined} aria-pressed={on}>
+                        {!on && <span className="h-2 w-2 rounded-full" style={{ backgroundColor: l.color }} />}{l.title}
+                      </button>
+                    );
+                  })}
+                  {!labels.length && <p className="text-xs text-slate-400">No labels yet — create them in the inbox folders.</p>}
+                </div>
+                <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-slate-600">
+                  <span>Status <Badge status={conv.status === 'open' ? 'ACTIVE' : conv.status === 'resolved' ? 'COMPLETED' : 'PENDING'}>{conv.status}{conv.snoozedUntil && ` until ${dt(conv.snoozedUntil)}`}</Badge></span>
+                  {conv.createdAt && <span>Started {dt(conv.createdAt)}</span>}
+                </div>
+              </Card>
+
+              {!!c.broadcasts?.length && (
+                <Card title="Broadcasts received">
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {c.broadcasts.map((b: any, i: number) => (
+                      <li key={i}>
+                        <Link to={`/staff/whatsapp/broadcasts/${b.broadcast.id}`} className="block rounded-xl border border-slate-200 p-3 hover:border-brand-300">
+                          <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-medium">{b.broadcast.name}</span><Badge status={b.status} /></div>
+                          <p className="mt-0.5 text-xs text-slate-500">{dt(b.sentAt)}{b.repliedAt && <span className="ml-1 font-medium text-violet-700">· replied</span>}</p>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
               {/* Activity */}
               {!!lead?.activities?.length && (
                 <Card title="Recent activity">
@@ -237,7 +320,6 @@ export default function ContactSheet({ convId, overview, onClose, onOpenConversa
                     </li>
                   ))}
                 </ul>
-                {!!c.broadcasts?.length && <p className="mt-2 text-xs text-slate-500">Received {c.broadcasts.length} recent broadcast{c.broadcasts.length === 1 ? '' : 's'}.</p>}
                 {overview?.chatwootUrl && <a className="btn-ghost btn-sm mt-2" href={`${overview.chatwootUrl}/conversations/${convId}`} target="_blank" rel="noreferrer"><ExternalLink className="h-3.5 w-3.5" /> Open in Chatwoot</a>}
               </Card>
             </>
