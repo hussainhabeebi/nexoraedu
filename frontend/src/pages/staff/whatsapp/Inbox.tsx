@@ -23,6 +23,7 @@ import { Avatar, cx, Empty, PageLoader, Spinner, useDebounced } from '@/componen
 import { ActiveBroadcasts } from '@/components/wa/WaKit';
 import InboxChat, { PRIORITIES } from './InboxChat';
 import InboxContext from './InboxContext';
+import ContactSheet from './ContactSheet';
 
 type Assignee = 'mine' | 'unassigned' | 'all';
 type Status = 'open' | 'pending' | 'snoozed' | 'resolved' | 'all';
@@ -62,6 +63,7 @@ export default function Inbox() {
   // Not for dropdowns: moving the page under an open native select would misplace its options.
   const tuckMenus = (e: React.MouseEvent) => { if (!(e.target as Element).closest('select')) setMenusHidden(true); };
   const [drawer, setDrawer] = useState(false);
+  const [sheet, setSheet] = useState(false);
   // Drag the list's right edge to resize it (remembered in this browser; double-click resets).
   const [listW, setListW] = useState(() => { try { return Math.min(LIST_MAX, Math.max(LIST_MIN, Number(localStorage.getItem('nx.inbox.listW')) || LIST_DEFAULT)); } catch { return LIST_DEFAULT; } });
   const saveListW = (w: number) => { setListW(w); try { localStorage.setItem('nx.inbox.listW', String(w)); } catch { /* private mode */ } };
@@ -263,7 +265,7 @@ export default function Inbox() {
         {/* ── Column 3: chat ── */}
         <section className={cx('min-h-0 min-w-0', !active && 'hidden lg:block')} onClick={tuckMenus}>
           {active ? (
-            <InboxChat key={active.id} conv={active} overview={o} onShowDetails={() => setDrawer(true)} onBack={() => setActive(null)} onChanged={refresh} />
+            <InboxChat key={active.id} conv={active} overview={o} onShowDetails={() => setDrawer(true)} onOpenContact={() => setSheet(true)} onBack={() => setActive(null)} onChanged={refresh} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center bg-slate-50 p-8 text-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#25d366]/10 text-[#128c7e]"><MessageCircle className="h-8 w-8" /></div>
@@ -295,6 +297,7 @@ export default function Inbox() {
           <div className="h-full w-[min(360px,92vw)] animate-fade-in bg-white shadow-xl"><InboxContext convId={active.id} overview={o} onOpenConversation={(id) => { setDrawer(false); setActive(id); }} onClose={() => setDrawer(false)} /></div>
         </div>
       )}
+      {active && sheet && <ContactSheet convId={active.id} overview={o} onClose={() => setSheet(false)} onOpenConversation={setActive} />}
     </div>
   );
 }

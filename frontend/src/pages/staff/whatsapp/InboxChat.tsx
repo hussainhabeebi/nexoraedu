@@ -79,8 +79,8 @@ function Ticks({ m }: { m: any }) {
   return <Check className="h-3.5 w-3.5" aria-label="Sent" />;
 }
 
-export default function InboxChat({ conv, overview, onShowDetails, onBack, onChanged }: {
-  conv: any; overview: any; onShowDetails: () => void; onBack: () => void; onChanged: () => void;
+export default function InboxChat({ conv, overview, onShowDetails, onOpenContact, onBack, onChanged }: {
+  conv: any; overview: any; onShowDetails: () => void; onOpenContact: () => void; onBack: () => void; onChanged: () => void;
 }) {
   const qc = useQueryClient();
   const path = `/whatsapp/conversations/${conv.id}/messages`;
@@ -143,9 +143,9 @@ export default function InboxChat({ conv, overview, onShowDetails, onBack, onCha
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-200 bg-white px-3 py-2">
         <button className="btn-ghost p-1.5 lg:hidden" onClick={onBack} aria-label="Back to conversations"><ArrowLeft className="h-4 w-4" /></button>
-        <Avatar name={name} src={conv.contact.thumbnail} size="sm" />
+        <button className="shrink-0 rounded-full focus-visible:ring-2 focus-visible:ring-brand-500" onClick={onOpenContact} aria-label={`Open contact details for ${name}`}><Avatar name={name} src={conv.contact.thumbnail} size="sm" /></button>
         <div className="min-w-[180px] flex-1">
-          <p className="truncate font-semibold leading-tight">{name}</p>
+          <button className="block max-w-full truncate text-left font-semibold leading-tight hover:text-brand-700 hover:underline" onClick={onOpenContact} title="Open contact details">{name}</button>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap text-xs text-slate-500">
             <span className="font-mono">{conv.contact.phone}</span>
             <WindowChip {...win} />
