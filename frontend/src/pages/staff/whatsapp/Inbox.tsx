@@ -3,19 +3,22 @@
  *   1. Folders: connection, Mine / Unassigned / All, status, labels, broadcasting
  *   2. Conversation list: search, sort, unread, labels, priority, CRM badges
  *   3. Chat thread + composer
- *   4. Contact & CRM context
+ *   4. Contact & CRM context (opens on hover)
+ * Working in the list or chat tucks the left menus (staff sidebar + folders) into icon rails that open on hover.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
 import {
-  AlarmClock, Archive, Check, CheckCircle2, CircleDot, Clock, ExternalLink, Flag, Inbox as InboxIcon, Library, MessageCircle, Megaphone, Paperclip, Plus, Search, Settings2, StickyNote, User, Users, Wifi, WifiOff,
+  AlarmClock, Archive, Check, CheckCircle2, CircleDot, Clock, ExternalLink, Flag, Inbox as InboxIcon, Library, MessageCircle, Megaphone, PanelRightOpen, Paperclip, Plus, Search, Settings2, StickyNote, User, Users, Wifi, WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useGet } from '@/lib/hooks';
+import { useHoverOpen } from '@/lib/useHoverOpen';
+import type { StaffOutletContext } from '@/components/StaffLayout';
 import { Avatar, cx, Empty, PageLoader, Spinner, useDebounced } from '@/components/ui';
 import { ActiveBroadcasts } from '@/components/wa/WaKit';
 import InboxChat, { PRIORITIES } from './InboxChat';
@@ -50,12 +53,16 @@ export default function Inbox() {
   const [sort, setSort] = useState('last_activity_at_desc');
   const [q, setQ] = useState('');
   const dq = useDebounced(q.trim(), 400);
-  const [details, setDetails] = useState(() => localStorage.getItem('nx.inbox.details') !== '0');
+  const { menusHidden, setMenusHidden } = useOutletContext<StaffOutletContext>();
+  const folders = useHoverOpen<HTMLDivElement>();
+  const details = useHoverOpen<HTMLElement>();
+  const rail = menusHidden && !folders.open;
+  // Not for dropdowns: moving the page under an open native select would misplace its options.
+  const tuckMenus = (e: React.MouseEvent) => { if (!(e.target as Element).closest('select')) setMenusHidden(true); };
   const [drawer, setDrawer] = useState(false);
   const [newLabel, setNewLabel] = useState<string | null>(null);
   const activeId = Number(sp.get('c')) || null;
   const setActive = (id: number | null) => setSp(id ? { c: String(id) } : {}, { replace: false });
-  useEffect(() => localStorage.setItem('nx.inbox.details', details ? '1' : '0'), [details]);
 
   const base = `/whatsapp/conversations?status=${status}&assignee=${assignee}&sort=${sort}${label ? `&label=${encodeURIComponent(label)}` : ''}${dq ? `&q=${encodeURIComponent(dq)}` : ''}`;
   const list = useInfiniteQuery({
@@ -94,45 +101,49 @@ export default function Inbox() {
   const Folder = ({ on, onClick, icon: Icon, children, count, color }: { on: boolean; onClick: () => void; icon?: any; children: React.ReactNode; count?: number; color?: string }) => (
     <button onClick={onClick} className={cx('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition', on ? 'bg-brand-50 font-semibold text-brand-800' : 'text-slate-600 hover:bg-slate-100')}>
       {color ? <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} /> : Icon && <Icon className="h-4 w-4 shrink-0" />}
-      <span className="min-w-0 flex-1 truncate text-left">{children}</span>
-      {count != null && count > 0 && <span className="rounded-full bg-slate-200/80 px-1.5 text-[11px] font-medium text-slate-600">{count}</span>}
+      <span className="fold min-w-0 flex-1 truncate text-left transition-opacity">{children}</span>
+      {count != null && count > 0 && <span className="fold rounded-full bg-slate-200/80 px-1.5 text-[11px] font-medium text-slate-600">{count}</span>}
     </button>
   );
 
   return (
     <div className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8">
       <div className={cx(
-        'grid h-[calc(100dvh-4rem)] min-h-[560px] overflow-hidden border-slate-200 bg-white',
-        details ? 'lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[230px_330px_minmax(0,1fr)_320px]' : 'lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[230px_330px_minmax(0,1fr)]',
+        'grid h-[calc(100dvh-4rem)] min-h-[560px] overflow-hidden border-slate-200 bg-white transition-[grid-template-columns] duration-200 lg:grid-cols-[320px_minmax(0,1fr)]',
+        menusHidden
+          ? active ? 'xl:grid-cols-[56px_330px_minmax(0,1fr)_40px]' : 'xl:grid-cols-[56px_330px_minmax(0,1fr)]'
+          : active ? 'xl:grid-cols-[230px_330px_minmax(0,1fr)_40px]' : 'xl:grid-cols-[230px_330px_minmax(0,1fr)]',
       )}>
         {/* ── Column 1: folders ── */}
-        <nav className="hidden min-h-0 flex-col overflow-y-auto border-r border-slate-200 bg-slate-50/70 xl:flex" aria-label="Inbox folders">
+        <div ref={folders.ref} {...folders.handlers} className="relative z-10 hidden min-h-0 xl:block">
+        <div className={cx('absolute inset-y-0 left-0 overflow-hidden border-r border-slate-200 bg-slate-50 transition-[width] duration-200', rail ? 'w-14' : 'w-[230px]', menusHidden && folders.open && 'shadow-xl')}>
+        <nav className={cx('flex h-full w-[229px] flex-col overflow-y-auto', rail && '[&_.fold]:opacity-0')} aria-label="Inbox folders">
           <div className="border-b border-slate-200 p-3">
             <div className="flex items-center gap-2">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#25d366] text-white"><MessageCircle className="h-5 w-5" /></div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{o?.inbox?.name ?? 'WhatsApp'}</p>
-                <p className="truncate font-mono text-[11px] text-slate-500">{o?.inbox?.phone ?? `Inbox #${cfg.data.inboxId}`}</p>
+              <div className="fold min-w-0">
+                <p className="fold truncate text-sm font-semibold">{o?.inbox?.name ?? 'WhatsApp'}</p>
+                <p className="fold truncate font-mono text-[11px] text-slate-500">{o?.inbox?.phone ?? `Inbox #${cfg.data.inboxId}`}</p>
               </div>
             </div>
             {o && (o.inbox.connected
-              ? <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700"><Wifi className="h-3 w-3" /> Connected via Chatwoot</p>
-              : <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-rose-700" title={o.inbox.error}><WifiOff className="h-3 w-3" /> Not reachable</p>)}
+              ? <p className="fold mt-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700"><Wifi className="h-3 w-3" /> Connected via Chatwoot</p>
+              : <p className="fold mt-2 flex items-center gap-1.5 text-[11px] font-medium text-rose-700" title={o.inbox.error}><WifiOff className="h-3 w-3" /> Not reachable</p>)}
           </div>
           <div className="space-y-4 p-2.5">
             <div>
-              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Conversations</p>
+              <p className="fold px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Conversations</p>
               <Folder on={assignee === 'mine'} onClick={() => setAssignee('mine')} icon={User}>Mine</Folder>
               <Folder on={assignee === 'unassigned'} onClick={() => setAssignee('unassigned')} icon={Users} count={counts.unassigned_count}>Unassigned</Folder>
               <Folder on={assignee === 'all'} onClick={() => setAssignee('all')} icon={InboxIcon} count={counts.all_count}>All</Folder>
             </div>
             <div>
-              <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status</p>
+              <p className="fold px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Status</p>
               {STATUSES.map((s) => <Folder key={s.k} on={status === s.k} onClick={() => setStatus(s.k)} icon={s.icon}>{s.label}</Folder>)}
             </div>
             <div>
               <div className="flex items-center justify-between px-2.5 pb-1">
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Labels</p>
+                <p className="fold text-[11px] font-semibold uppercase tracking-wide text-slate-400">Labels</p>
                 <button className="text-slate-400 hover:text-brand-600" onClick={() => setNewLabel('')} aria-label="New label"><Plus className="h-3.5 w-3.5" /></button>
               </div>
               {newLabel !== null && (
@@ -146,22 +157,24 @@ export default function Inbox() {
             </div>
             {o?.canBroadcast && (
               <div>
-                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Broadcasting</p>
-                <div className="px-1"><ActiveBroadcasts compact /></div>
-                <Link to="/staff/whatsapp/broadcasts/new" className="mt-1 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Plus className="h-4 w-4" /> New broadcast</Link>
-                <Link to="/staff/whatsapp/broadcasts" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Megaphone className="h-4 w-4" /> Campaigns</Link>
-                <Link to="/staff/whatsapp/broadcasts?tab=library" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Library className="h-4 w-4" /> Template library</Link>
+                <p className="fold px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Broadcasting</p>
+                <div className="fold px-1"><ActiveBroadcasts compact /></div>
+                <Link to="/staff/whatsapp/broadcasts/new" className="mt-1 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Plus className="h-4 w-4" /> <span className="fold">New broadcast</span></Link>
+                <Link to="/staff/whatsapp/broadcasts" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Megaphone className="h-4 w-4" /> <span className="fold">Campaigns</span></Link>
+                <Link to="/staff/whatsapp/broadcasts?tab=library" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Library className="h-4 w-4" /> <span className="fold">Template library</span></Link>
               </div>
             )}
           </div>
           <div className="mt-auto space-y-0.5 border-t border-slate-200 p-2.5">
-            {can('settings:manage') && <Link to="/staff/settings/whatsapp" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Settings2 className="h-4 w-4" /> WhatsApp settings</Link>}
-            {o?.chatwootUrl && <a href={o.chatwootUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><ExternalLink className="h-4 w-4" /> Open Chatwoot</a>}
+            {can('settings:manage') && <Link to="/staff/settings/whatsapp" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><Settings2 className="h-4 w-4" /> <span className="fold">WhatsApp settings</span></Link>}
+            {o?.chatwootUrl && <a href={o.chatwootUrl} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-slate-600 hover:bg-slate-100"><ExternalLink className="h-4 w-4" /> <span className="fold">Open Chatwoot</span></a>}
           </div>
         </nav>
+        </div>
+        </div>
 
         {/* ── Column 2: conversation list ── */}
-        <aside className={cx('min-h-0 flex-col border-r border-slate-200', active ? 'hidden lg:flex' : 'flex')} aria-label="Conversations">
+        <aside className={cx('min-h-0 flex-col border-r border-slate-200', active ? 'hidden lg:flex' : 'flex')} onClick={tuckMenus} aria-label="Conversations">
           <div className="space-y-2 border-b border-slate-200 p-3">
             <div className="flex items-center justify-between gap-2">
               <h1 className="truncate text-base font-bold">{folderTitle}</h1>
@@ -228,9 +241,9 @@ export default function Inbox() {
         </aside>
 
         {/* ── Column 3: chat ── */}
-        <section className={cx('min-h-0 min-w-0', !active && 'hidden lg:block')}>
+        <section className={cx('min-h-0 min-w-0', !active && 'hidden lg:block')} onClick={tuckMenus}>
           {active ? (
-            <InboxChat key={active.id} conv={active} overview={o} showDetails={details} onToggleDetails={() => (window.matchMedia('(min-width: 1280px)').matches ? setDetails(!details) : setDrawer(true))} onBack={() => setActive(null)} onChanged={refresh} />
+            <InboxChat key={active.id} conv={active} overview={o} onShowDetails={() => setDrawer(true)} onBack={() => setActive(null)} onChanged={refresh} />
           ) : (
             <div className="flex h-full flex-col items-center justify-center bg-slate-50 p-8 text-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#25d366]/10 text-[#128c7e]"><MessageCircle className="h-8 w-8" /></div>
@@ -242,7 +255,18 @@ export default function Inbox() {
         </section>
 
         {/* ── Column 4: context ── */}
-        {active && details && <aside className="hidden min-h-0 border-l border-slate-200 bg-white xl:block" aria-label="Contact details"><InboxContext convId={active.id} overview={o} onOpenConversation={setActive} /></aside>}
+        {active && (
+          <aside ref={details.ref} {...details.handlers} className="relative z-10 hidden min-h-0 border-l border-slate-200 bg-slate-50 xl:block" aria-label="Contact details">
+            <button className="flex h-full w-full flex-col items-center gap-3 pt-5 text-slate-500" aria-label="Show contact details" aria-expanded={details.open}>
+              <PanelRightOpen className="h-4 w-4" />
+              <span className="text-xs font-medium [writing-mode:vertical-rl]">Contact details</span>
+            </button>
+            {/* Stays mounted while closed so a half-filled form is still there on the next hover. */}
+            <div className={cx('absolute inset-y-0 right-0 w-80 border-l border-slate-200 bg-white shadow-xl transition-[opacity,visibility] duration-150', details.open ? 'visible opacity-100' : 'invisible opacity-0')}>
+              <InboxContext convId={active.id} overview={o} onOpenConversation={setActive} />
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Details drawer for screens narrower than 4 columns */}
