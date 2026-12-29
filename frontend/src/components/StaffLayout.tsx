@@ -9,7 +9,8 @@ import {
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { ago } from '@/lib/format';
-import Logo from './Logo';
+import { useHoverOpen } from '@/lib/useHoverOpen';
+import Logo, { LogoMark } from './Logo';
 import { Avatar, cx } from './ui';
 
 type Item = { to: string; label: string; icon: any; perm?: string[] };
@@ -137,6 +138,9 @@ export function NotificationBell({ base }: { base: string }) {
   );
 }
 
+/** Lets a full-width page (the WhatsApp inbox) tuck the left menus away while someone is working in it. */
+export type StaffOutletContext = { menusHidden: boolean; setMenusHidden: (v: boolean) => void };
+
 export default function StaffLayout() {
   const { user, can, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -145,16 +149,22 @@ export default function StaffLayout() {
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
+  const isInbox = loc.pathname.replace(/\/$/, '') === '/staff/whatsapp';
+  const [hidden, setMenusHidden] = useState(false);
+  useEffect(() => { if (!isInbox) setMenusHidden(false); }, [isInbox]);
+  const menusHidden = isInbox && hidden;
+  const side = useHoverOpen<HTMLElement>();
+  const rail = menusHidden && !side.open;
 
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !i.perm || can(...i.perm)) })).filter((g) => g.items.length);
-  const sidebar = (
+  const sidebar = (rail = false) => (
     <nav className="flex h-full flex-col gap-5 overflow-y-auto px-3 py-4" aria-label="Staff">
       {groups.map((g) => (
         <div key={g.title}>
-          {g.title && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.title}</p>}
+          {g.title && <p className={cx('mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition-opacity', rail && 'opacity-0')}>{g.title}</p>}
           {g.items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.to === '/staff/whatsapp'} className={({ isActive }) => cx('flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition', isActive ? 'bg-brand-50 text-brand-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900')}>
-              <i.icon className="h-4 w-4 shrink-0" /> {i.label}
+              <i.icon className="h-4 w-4 shrink-0" /> <span className={cx('transition-opacity', rail && 'opacity-0')}>{i.label}</span>
             </NavLink>
           ))}
         </div>
@@ -169,12 +179,15 @@ export default function StaffLayout() {
   };
 
   return (
-    <div className="min-h-screen lg:pl-64">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex">
-        <div className="flex h-16 items-center border-b border-slate-100 px-5">
-          <Link to="/staff"><Logo /></Link>
+    <div className={cx('min-h-screen transition-[padding] duration-200', menusHidden ? 'lg:pl-[60px]' : 'lg:pl-64')}>
+      {/* When tucked away only the icons show; the contents keep their full width so nothing moves as it slides open. */}
+      <aside ref={side.ref} {...side.handlers} className={cx('fixed inset-y-0 left-0 z-30 hidden overflow-hidden border-r border-slate-200 bg-white transition-[width] duration-200 lg:block', rail ? 'w-[60px]' : 'w-64', menusHidden && side.open && 'shadow-xl')}>
+        <div className="flex h-full w-[255px] flex-col">
+          <div className={cx('flex h-16 shrink-0 items-center border-b border-slate-100', rail ? 'px-3.5' : 'px-5')}>
+            <Link to="/staff" aria-label="Dashboard">{rail ? <LogoMark /> : <Logo />}</Link>
+          </div>
+          {sidebar(rail)}
         </div>
-        {sidebar}
       </aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -184,12 +197,13 @@ export default function StaffLayout() {
               <Logo />
               <button className="btn-ghost p-2" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-5 w-5" /></button>
             </div>
-            {sidebar}
+            {sidebar()}
           </aside>
         </div>
       )}
       <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6">
         <button className="btn-ghost p-2 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
+        {isInbox && <button className="btn-ghost hidden p-2 lg:inline-flex" onClick={() => setMenusHidden(!hidden)} aria-label={hidden ? 'Keep menus open' : 'Hide menus'} title={hidden ? 'Keep menus open' : 'Hide menus'} aria-expanded={!hidden}><Menu className="h-5 w-5" /></button>}
         <form onSubmit={search} className="relative max-w-md flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search students, leads by name, phone, ID…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Quick search" />
@@ -215,8 +229,8 @@ export default function StaffLayout() {
         </div>
       </header>
       {/* The WhatsApp inbox is a full-bleed workspace; every other page keeps the centred container. */}
-      <main className={cx('animate-fade-in px-4 py-6 sm:px-6 lg:px-8', loc.pathname.replace(/\/$/, '') === '/staff/whatsapp' ? 'max-w-none' : 'mx-auto max-w-7xl')}>
-        <Outlet />
+      <main className={cx('animate-fade-in px-4 py-6 sm:px-6 lg:px-8', isInbox ? 'max-w-none' : 'mx-auto max-w-7xl')}>
+        <Outlet context={{ menusHidden, setMenusHidden } satisfies StaffOutletContext} />
         <AssistantPanel />
       </main>
     </div>

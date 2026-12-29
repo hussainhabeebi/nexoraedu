@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, isToday, isYesterday } from 'date-fns';
 import {
-  AlarmClock, AlertCircle, ArrowLeft, Check, CheckCheck, CheckCircle2, ChevronDown, Clock, Download, FileText, Flag, Lock, MailOpen, Paperclip, PanelRightClose, PanelRightOpen,
+  AlarmClock, AlertCircle, ArrowLeft, Check, CheckCheck, CheckCircle2, ChevronDown, Clock, Download, FileText, Flag, Lock, MailOpen, Paperclip, PanelRightOpen,
   RotateCcw, Send, Smile, Sparkles, StickyNote, UserCheck, X, Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -79,8 +79,8 @@ function Ticks({ m }: { m: any }) {
   return <Check className="h-3.5 w-3.5" aria-label="Sent" />;
 }
 
-export default function InboxChat({ conv, overview, showDetails, onToggleDetails, onBack, onChanged }: {
-  conv: any; overview: any; showDetails: boolean; onToggleDetails: () => void; onBack: () => void; onChanged: () => void;
+export default function InboxChat({ conv, overview, onShowDetails, onBack, onChanged }: {
+  conv: any; overview: any; onShowDetails: () => void; onBack: () => void; onChanged: () => void;
 }) {
   const qc = useQueryClient();
   const path = `/whatsapp/conversations/${conv.id}/messages`;
@@ -186,7 +186,8 @@ export default function InboxChat({ conv, overview, showDetails, onToggleDetails
           {conv.status !== 'resolved'
             ? <button className="btn-success btn-sm" onClick={() => post('status', { status: 'resolved' }, 'Conversation resolved')}><CheckCircle2 className="h-4 w-4" /> <span className="hidden sm:inline">Resolve</span></button>
             : <button className="btn-secondary btn-sm" onClick={() => post('status', { status: 'open' }, 'Conversation reopened')}><RotateCcw className="h-4 w-4" /> Reopen</button>}
-          <button className="btn-ghost btn-sm" onClick={onToggleDetails} title={showDetails ? 'Hide contact details' : 'Show contact details'} aria-pressed={showDetails}>{showDetails ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}</button>
+          {/* On wide screens the details open by hovering the right edge instead. */}
+          <button className="btn-ghost btn-sm xl:hidden" onClick={onShowDetails} title="Show contact details"><PanelRightOpen className="h-4 w-4" /></button>
         </div>
       </header>
 
