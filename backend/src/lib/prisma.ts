@@ -16,7 +16,21 @@ let client: PrismaClient | undefined;
 export function initDb(db: D1) {
   if (binding === db && client) return;
   binding = db;
-  client = new PrismaClient({ adapter: new PrismaD1(db as any) });
+  client = withoutDeletedStudents(new PrismaClient({ adapter: new PrismaD1(db as any) }));
+}
+
+/**
+ * Deleted students (students.deletedAt set) are hidden from every student read: lists, search, counts, detail
+ * pages, portals, reports. A query that names deletedAt itself (e.g. { deletedAt: { not: null } }) is left alone.
+ * Rows of other tables that point to a deleted student (history, cancelled payments) stay for audit.
+ */
+const STUDENT_READS = ['findMany', 'findFirst', 'findFirstOrThrow', 'findUnique', 'findUniqueOrThrow', 'count', 'aggregate', 'groupBy'] as const;
+function withoutDeletedStudents(base: PrismaClient): PrismaClient {
+  const hide = ({ args, query }: { args: any; query: (a: any) => Promise<unknown> }) => {
+    const where = args?.where ?? {};
+    return query({ ...args, where: 'deletedAt' in where ? where : { ...where, deletedAt: null } });
+  };
+  return base.$extends({ query: { student: Object.fromEntries(STUDENT_READS.map((op) => [op, hide])) } }) as unknown as PrismaClient;
 }
 
 /** The raw D1 binding (used by lib/db.ts for atomic batches). */

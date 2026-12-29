@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Camera, Eye, Mail, MessageCircle, Phone, Upload } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, Camera, Eye, Mail, MessageCircle, Pencil, Phone, Trash2, Upload } from 'lucide-react';
 import { api, download } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useBatches, useCourses, useGet, useMasters, useMut } from '@/lib/hooks';
@@ -44,6 +44,48 @@ function Guardians({ studentId, guardians }: { studentId: string; guardians: any
   );
 }
 
+type EditForm = { fullName: string; dob: string; gender: string; phone: string; email: string; address: string; city: string };
+
+/** Edit the student's personal details (Admin). Course / batch changes go through Batch transfer. */
+function EditStudent({ s, onClose }: { s: any; onClose: () => void }) {
+  const [f, setF] = useState<EditForm>({ fullName: s.fullName, dob: String(s.dob).slice(0, 10), gender: s.gender, phone: s.phone, email: s.email, address: s.address, city: s.city ?? '' });
+  const set = (k: keyof EditForm) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const changed = (Object.keys(f) as (keyof EditForm)[]).filter((k) => (k === 'dob' ? String(s.dob).slice(0, 10) : k === 'city' ? s.city ?? '' : s[k]) !== f[k]);
+  const m = useMut(() => api(`/students/${s.id}`, { method: 'PATCH', body: Object.fromEntries(changed.map((k) => [k, k === 'city' ? f.city || null : f[k]])) }), { success: 'Student details updated', invalidate: ['/students', '/dashboard'], onSuccess: onClose });
+  return (
+    <Modal open onClose={onClose} title="Edit student details" size="lg" footer={<button className="btn-primary" disabled={!changed.length || m.isPending} onClick={() => m.mutate(undefined)}>Save changes</button>}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input className="sm:col-span-2" label="Full name" required value={f.fullName} onChange={set('fullName')} />
+        <Input label="Date of birth" type="date" required value={f.dob} onChange={set('dob')} />
+        <Select label="Gender" value={f.gender} onChange={set('gender')} options={['Male', 'Female', 'Other'].map((g) => ({ value: g, label: g }))} />
+        <Input label="Phone" required value={f.phone} onChange={set('phone')} />
+        <Input label="Email" type="email" required value={f.email} onChange={set('email')} />
+        <Textarea className="sm:col-span-2" label="Address" required value={f.address} onChange={set('address')} />
+        <Input label="City" value={f.city} onChange={set('city')} />
+      </div>
+      <p className="mt-3 text-xs text-slate-500">Every change is recorded in the student's History and the audit log. To change course or batch, use Batch transfer.</p>
+    </Modal>
+  );
+}
+
+/** Delete a student (Admin): typed confirmation and a reason. */
+function DeleteStudent({ s, onClose }: { s: any; onClose: () => void }) {
+  const nav = useNavigate();
+  const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
+  const m = useMut(() => api(`/students/${s.id}`, { method: 'DELETE', body: { reason, confirmCode: code } }), { success: `Student ${s.studentCode} deleted`, invalidate: ['/students', '/dashboard', '/id-cards'], onSuccess: () => { onClose(); nav('/staff/students'); } });
+  return (
+    <Modal open onClose={onClose} title={`Delete ${s.fullName}?`} footer={<button className="btn-danger" disabled={reason.trim().length < 5 || code.trim().toUpperCase() !== s.studentCode.toUpperCase() || m.isPending} onClick={() => m.mutate(undefined)}><Trash2 className="h-4 w-4" /> Delete student</button>}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">The student will be removed from all lists, their batch and search; their portal login and ID card stop working, and the phone and e-mail can be used for a new registration. Their history is kept in the audit log.</p>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">Students with payments that are not cancelled, or an issued certificate, cannot be deleted — set the status to Withdrawn instead.</p>
+        <Textarea label="Reason" required placeholder="Test entry, duplicate registration, entered by mistake…" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Input label={`Type the student ID ${s.studentCode} to confirm`} required value={code} onChange={(e) => setCode(e.target.value)} />
+      </div>
+    </Modal>
+  );
+}
+
 export default function StudentProfile() {
   const { id } = useParams();
   const { can } = useAuth();
@@ -54,6 +96,7 @@ export default function StudentProfile() {
   const courses = useCourses();
   const [modal, setModal] = useState<'' | 'status' | 'transfer' | 'edit' | 'doc'>('');
   const [st, setSt] = useState({ status: '', reason: '' });
+  const [del, setDel] = useState(false);
   const [tr, setTr] = useState({ toBatchId: '', reason: '' });
   const [trCourse, setTrCourse] = useState('');
   const batches = useBatches(trCourse || s?.courseId);
@@ -92,6 +135,8 @@ export default function StudentProfile() {
           <div className="flex flex-wrap gap-2">
             {can('students:manage', 'academics:manage') && <button className="btn-secondary" onClick={() => { setSt({ status: s.status, reason: '' }); setModal('status'); }}>Change status</button>}
             {can('students:manage', 'academics:manage') && <button className="btn-secondary" onClick={() => setModal('transfer')}>Batch transfer</button>}
+            {can('students:manage') && <button className="btn-secondary" onClick={() => setModal('edit')}><Pencil className="h-4 w-4" /> Edit details</button>}
+            {can('students:manage') && <button className="btn-secondary text-rose-600" onClick={() => setDel(true)}><Trash2 className="h-4 w-4" /> Delete</button>}
           </div>
         </div>
         {!!s.missingDocuments.length && <p className="mt-4 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800"><AlertTriangle className="h-4 w-4" /> Missing mandatory documents: {s.missingDocuments.join(', ')}</p>}
@@ -145,6 +190,8 @@ export default function StudentProfile() {
       )}
       {tab === 'whatsapp' && <div className="card overflow-hidden"><WaChat name={s.fullName} messagesPath={s.lead?.chatwootConversationId ? `/whatsapp/conversations/${s.lead.chatwootConversationId}/messages` : null} sendPath={`/whatsapp/students/${s.id}/send`} /></div>}
 
+      {modal === 'edit' && <EditStudent s={s} onClose={() => setModal('')} />}
+      {del && <DeleteStudent s={s} onClose={() => setDel(false)} />}
       <Modal open={modal === 'status'} onClose={() => setModal('')} title="Change status" size="sm" footer={<button className="btn-primary" disabled={st.reason.length < 3 || statusM.isPending} onClick={() => statusM.mutate(undefined)}>Update</button>}>
         <div className="space-y-3"><Select label="New status" value={st.status} onChange={(e) => setSt({ ...st, status: e.target.value })} options={STATUSES.map((x) => ({ value: x, label: label(x) }))} /><Textarea label="Reason" required value={st.reason} onChange={(e) => setSt({ ...st, reason: e.target.value })} /></div>
       </Modal>

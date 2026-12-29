@@ -152,6 +152,44 @@ r.patch('/:id', can('students:manage'), ah(async (req, res) => {
   res.json(s);
 }));
 
+/**
+ * Delete a student (Admin). Enrollment, fee-reminder, notification and history rows are never erased (audit), so
+ * the student is marked deleted and hidden everywhere (lib/prisma.ts): removed from the batch, withdrawn, portal
+ * login disabled, ID card cancelled, and the phone / e-mail freed for a new registration. Refused while the
+ * student has payments that are not cancelled or an issued certificate. The full record is kept in the audit log.
+ */
+r.delete('/:id', can('students:manage'), ah(async (req, res) => {
+  const { reason, confirmCode } = z.object({ reason: z.string().trim().min(5).max(500), confirmCode: z.string().trim() }).parse(req.body ?? {});
+  const s = await prisma.student.findUnique({ where: { id: req.params.id } });
+  if (!s) throw notFound('Student not found');
+  if (confirmCode.toUpperCase() !== s.studentCode.toUpperCase()) throw badRequest(`Type the student ID ${s.studentCode} to confirm.`);
+  const [payments, certificates] = await Promise.all([
+    prisma.payment.count({ where: { studentId: s.id, status: { not: 'CANCELLED' } } }),
+    prisma.certificate.count({ where: { studentId: s.id, status: 'ISSUED' } }),
+  ]);
+  if (payments) throw conflict(`This student has ${payments} payment(s) that are not cancelled. Cancel them first (Fees tab), or set the status to Withdrawn instead of deleting.`);
+  if (certificates) throw conflict('This student has an issued certificate. Set the status to Withdrawn instead of deleting.');
+  await atomic(async (tx) => {
+    if (!['WITHDRAWN', 'TERMINATED', 'COMPLETED'].includes(s.status)) await syncEnrollmentWithStudentStatus(tx, s.id, s.status, 'WITHDRAWN', `Deleted: ${reason}`, req.user!.id);
+    await tx.student.update({
+      where: { id: s.id },
+      data: {
+        deletedAt: new Date(), deletedById: req.user!.id, deletedReason: reason, batchId: null,
+        status: ['TERMINATED', 'COMPLETED'].includes(s.status) ? s.status : 'WITHDRAWN',
+        phoneNormalized: `deleted:${s.id}`, emailNormalized: `deleted+${s.id}@deleted.invalid`,
+      },
+    });
+    await tx.studentHistory.create({ data: { studentId: s.id, type: 'DELETED', message: `Student deleted: ${reason}`, userId: req.user!.id } });
+    if (s.userId) {
+      await tx.user.update({ where: { id: s.userId }, data: { isActive: false, authVersion: { increment: 1 } } });
+      await tx.session.updateMany({ where: { userId: s.userId, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'STUDENT_DELETED' } });
+    }
+    await tx.idCard.updateMany({ where: { kind: 'STUDENT', subjectId: s.id, revokedAt: null }, data: { revokedAt: new Date(), revokedReason: 'Student deleted' } });
+    await audit(tx, req, 'DELETE', 'student', s.id, s, { reason });
+  });
+  res.json({ deleted: true, studentCode: s.studentCode });
+}));
+
 // STU-13 status with reason
 r.post('/:id/status', can('students:manage', 'academics:manage'), ah(async (req, res) => {
   const { status, reason } = z.object({ status: z.enum(['APPLIED', 'ADMITTED', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'WITHDRAWN', 'TERMINATED']), reason: z.string().min(3) }).parse(req.body);
