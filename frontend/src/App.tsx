@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, type ReactNode } from 'react';
+import { registerPage } from '@/lib/prefetch';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { pendingStep, useAuth } from './lib/auth';
 import { PageLoader, Spinner } from './components/ui';
@@ -7,7 +8,7 @@ import StaffLayout from './components/StaffLayout';
 import StudentLayout from './components/StudentLayout';
 import { Forbidden, NotFound } from './pages/Errors';
 
-const L = <T extends React.ComponentType<any>>(f: () => Promise<{ default: T }>) => lazy(f);
+const L = <T extends React.ComponentType<any>>(f: () => Promise<{ default: T }>) => { registerPage(f); return lazy(f); };
 // Public
 const Home = L(() => import('./pages/public/Home'));
 const Courses = L(() => import('./pages/public/Courses'));

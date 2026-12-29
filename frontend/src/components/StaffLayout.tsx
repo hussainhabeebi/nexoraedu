@@ -1,5 +1,5 @@
 import AssistantPanel from './AssistantPanel';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,7 +12,8 @@ import { api } from '@/lib/api';
 import { ago } from '@/lib/format';
 import { useHoverOpen } from '@/lib/useHoverOpen';
 import Logo, { LogoMark } from './Logo';
-import { Avatar, cx } from './ui';
+import { Avatar, cx, PageLoader } from './ui';
+import { prefetchPages } from '@/lib/prefetch';
 
 type Item = { to: string; label: string; icon: any; perm?: string[] };
 const GROUPS: { title: string; items: Item[] }[] = [
@@ -150,6 +151,7 @@ export default function StaffLayout() {
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
+  useEffect(() => prefetchPages(), []);
   const isInbox = loc.pathname.replace(/\/$/, '') === '/staff/whatsapp';
   const [hidden, setMenusHidden] = useState(false);
   useEffect(() => { if (!isInbox) setMenusHidden(false); }, [isInbox]);
@@ -239,7 +241,7 @@ export default function StaffLayout() {
       </header>
       {/* The WhatsApp inbox is a full-bleed workspace; every other page keeps the centred container. */}
       <main className={cx('animate-fade-in px-4 py-6 sm:px-6 lg:px-8', isInbox ? 'max-w-none' : 'mx-auto max-w-7xl')}>
-        <Outlet context={{ menusHidden, setMenusHidden } satisfies StaffOutletContext} />
+        <Suspense fallback={<PageLoader />}><Outlet context={{ menusHidden, setMenusHidden } satisfies StaffOutletContext} /></Suspense>
         <AssistantPanel />
       </main>
     </div>

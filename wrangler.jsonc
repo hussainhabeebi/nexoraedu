@@ -8,6 +8,10 @@
   "main": "backend/src/worker.ts",
   "compatibility_date": "2025-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Smart Placement: run the API close to the D1 database instead of close to each visitor. A request makes
+  // several database round trips but only one trip to the visitor, so this makes every API call faster.
+  // Static assets (the React app) are still served from the nearest Cloudflare location.
+  "placement": { "mode": "smart" },
   // PDFKit's browser build uses import.meta.url only as a key for its bundled colour profile.
   "define": { "import.meta.url": "\"file:///bundle/worker.js\"" },
   "assets": {
