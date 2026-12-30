@@ -10,6 +10,7 @@ import { nextNumber } from '../lib/sequence';
 import { normalizePhone, toCsv } from '../lib/util';
 import { inboxTemplates } from '../services/chatwoot';
 import { getMetaConfig, metaHealth, metaReady, metaTemplates, PERMANENT_CODES, publicMetaConfig, saveMetaConfig, submitMetaTemplate, subscribeMetaWebhook, testMetaConnection } from '../services/metaWhatsApp';
+import { connectedNumber, currentTemplate, templateAccount } from '../services/waTemplates';
 import { getSettings } from '../lib/settings';
 import { upload, verifyUploads } from '../lib/upload';
 import { atomic } from '../lib/db';
@@ -157,8 +158,8 @@ r.delete('/broadcasts/:id', B, ah(async (req, res) => {
 /** Checks the approval status and takes header media / text from the template where the broadcast has none. */
 async function withTemplateDefaults(b: WaBroadcast) {
   if (b.messageType !== 'TEMPLATE' || !b.templateName) return b;
-  const t = await prisma.waTemplate.findUnique({ where: { name_language: { name: b.templateName, language: b.templateLanguage || 'en' } } });
-  if (!t) return b;
+  const t = await currentTemplate(b.templateName, b.templateLanguage);
+  if (!t) throw badRequest(`Template "${b.templateName}" (${b.templateLanguage || 'en'}) does not belong to the connected WhatsApp number. Open My templates, choose Sync from WhatsApp, then pick one that is approved.`);
   if (t.status !== 'APPROVED') throw badRequest(`Template "${t.name}" is ${t.status.toLowerCase()} — it must be approved by WhatsApp before broadcasting.`);
   if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) && !b.mediaUrl && !t.headerMediaUrl)
     throw badRequest(`Template "${t.name}" has a ${t.headerType.toLowerCase()} header — add the media before launching.`);
@@ -305,7 +306,7 @@ const languageCode = z.string().max(20).regex(/^[a-z]{2,3}(_[A-Za-z0-9]{2,4})?$/
 
 /** Built-in education template library (with which ones are already in the registry). */
 r.get('/templates/library', can('whatsapp:send', 'whatsapp:broadcast'), ah(async (_req, res) => {
-  const existing = await prisma.waTemplate.findMany({ where: { name: { in: TEMPLATE_LIBRARY.map((t) => t.name) } }, select: { id: true, name: true, language: true, status: true }, orderBy: { language: 'asc' } });
+  const existing = await prisma.waTemplate.findMany({ where: { account: await templateAccount(), name: { in: TEMPLATE_LIBRARY.map((t) => t.name) } }, select: { id: true, name: true, language: true, status: true }, orderBy: { language: 'asc' } });
   res.json({
     groups: LIBRARY_GROUPS,
     items: TEMPLATE_LIBRARY.map((t) => {
@@ -327,17 +328,45 @@ r.post('/templates/library/:key/import', can('whatsapp:broadcast', 'settings:man
     category: t.category, body: d.body ?? t.body, headerType: t.headerType, header: t.header ?? null, footer: d.footer ?? t.footer ?? null, buttons: (t.buttons ?? undefined) as any,
     paramCount: libraryParamCount(t.body), libraryKey: t.key, source: 'LIBRARY',
   };
-  const prev = await prisma.waTemplate.findUnique({ where: { name_language: { name, language: d.language } } });
+  const account = await templateAccount();
+  const prev = await prisma.waTemplate.findUnique({ where: { account_name_language: { account, name, language: d.language } } });
   const out = prev
     ? await prisma.waTemplate.update({ where: { id: prev.id }, data: { ...data, source: prev.source === 'SYNCED' ? 'SYNCED' : 'LIBRARY' } })
-    : await prisma.waTemplate.create({ data: { ...data, name, language: d.language, status: d.status } });
+    : await prisma.waTemplate.create({ data: { ...data, account, name, language: d.language, status: d.status } });
   await audit(prisma, req, 'IMPORT', 'wa_template', out.id, null, { key: t.key, name });
   res.status(prev ? 200 : 201).json(out);
 }));
 
 r.get('/templates', can('whatsapp:send', 'whatsapp:broadcast'), ah(async (req, res) => {
-  const items = await prisma.waTemplate.findMany({ where: req.query.all ? {} : { isActive: true, status: 'APPROVED' }, orderBy: [{ name: 'asc' }, { language: 'asc' }] });
-  res.json({ items });
+  const account = await templateAccount();
+  const orderBy = [{ name: 'asc' as const }, { language: 'asc' as const }];
+  if (!req.query.all) return void res.json({ items: await prisma.waTemplate.findMany({ where: { account, isActive: true, status: 'APPROVED' }, orderBy }) });
+  const [items, previous, number] = await Promise.all([
+    prisma.waTemplate.findMany({ where: { account }, orderBy }), prisma.waTemplate.findMany({ where: { account: { not: account } }, orderBy }), connectedNumber(),
+  ]);
+  res.json({ items, previous, number });
+}));
+
+/** Copy templates of an earlier number to the connected one, as drafts: each account needs its own approval. */
+r.post('/templates/copy', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
+  const { ids } = z.object({ ids: z.array(z.string().max(40)).min(1).max(100) }).parse(req.body);
+  const account = await templateAccount();
+  const have = new Set((await prisma.waTemplate.findMany({ where: { account }, select: { name: true, language: true } })).map((t) => `${t.name}|${t.language}`));
+  let copied = 0;
+  for (const t of await prisma.waTemplate.findMany({ where: { id: { in: ids }, account: { not: account } } })) {
+    const key = `${t.name}|${t.language}`;
+    if (have.has(key)) continue;
+    have.add(key);
+    // WhatsApp's own sample links expire, so only media that staff uploaded is kept.
+    const media = t.headerMediaUrl?.startsWith(mediaPublicUrl('')) ? t.headerMediaUrl : null;
+    await prisma.waTemplate.create({ data: {
+      account, name: t.name, language: t.language, category: t.category, body: t.body, headerType: t.headerType, header: t.header, headerMediaUrl: media, footer: t.footer,
+      buttons: (t.buttons ?? undefined) as any, libraryKey: t.libraryKey, paramCount: t.paramCount, status: 'DRAFT', source: t.libraryKey ? 'LIBRARY' : 'MANUAL',
+    } });
+    copied++;
+  }
+  await audit(prisma, req, 'COPY', 'wa_template', null, null, { copied });
+  res.json({ copied, skipped: ids.length - copied });
 }));
 
 /** Pull the templates of the WhatsApp account: directly from Meta, or from the Chatwoot inbox until Meta is connected. */
@@ -345,7 +374,8 @@ r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async
   const c = await getMetaConfig();
   const direct = metaReady(c);
   const list = direct ? await metaTemplates(c) : (await inboxTemplates()).map((t) => ({ ...t, supported: true }));
-  const existing = new Map((await prisma.waTemplate.findMany()).map((t) => [`${t.name}|${t.language}`, t]));
+  const account = await templateAccount();
+  const existing = new Map((await prisma.waTemplate.findMany({ where: { account } })).map((t) => [`${t.name}|${t.language}`, t]));
   let created = 0;
   let updated = 0;
   let removed = 0;
@@ -360,7 +390,7 @@ r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async
       await prisma.waTemplate.update({ where: { id: prev.id }, data });
       updated++;
     } else {
-      await prisma.waTemplate.create({ data });
+      await prisma.waTemplate.create({ data: { ...data, account } });
       created++;
     }
   }
@@ -373,10 +403,15 @@ r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async
   res.json({ found: list.length, created, updated, removed });
 }));
 
+const mustBeCurrent = async (t: { account: string }) => {
+  if (t.account !== (await templateAccount())) throw badRequest('This template belongs to an earlier WhatsApp number. Copy it to the connected number first.');
+};
+
 /** Send a template to Meta for approval. The result arrives on the webhook (or with the next sync). */
 r.post('/templates/:id/submit', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const t = await prisma.waTemplate.findUnique({ where: { id: req.params.id } });
   if (!t) throw notFound('Template not found');
+  await mustBeCurrent(t);
   const c = await getMetaConfig();
   if (!metaReady(c)) throw badRequest('Connect Meta in Settings → WhatsApp to submit templates from here.');
   if (['APPROVED', 'PENDING', 'IN_APPEAL'].includes(t.status) && t.metaId) throw badRequest(`This template is already ${t.status === 'APPROVED' ? 'approved' : 'being reviewed'}.`);
@@ -409,13 +444,16 @@ const paramCount = (body: string) => {
 
 r.post('/templates', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const d = templateInput.parse(req.body);
-  const t = await prisma.waTemplate.create({ data: { ...d, paramCount: paramCount(d.body), source: 'MANUAL' } });
+  const t = await prisma.waTemplate.create({ data: { ...d, account: await templateAccount(), paramCount: paramCount(d.body), source: 'MANUAL' } });
   await audit(prisma, req, 'CREATE', 'wa_template', t.id, null, { name: t.name });
   res.status(201).json(t);
 }));
 r.put('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const d = templateInput.parse(req.body);
-  const t = await prisma.waTemplate.update({ where: { id: req.params.id }, data: { ...d, paramCount: paramCount(d.body) } });
+  const cur = await prisma.waTemplate.findUnique({ where: { id: req.params.id } });
+  if (!cur) throw notFound('Template not found');
+  await mustBeCurrent(cur);
+  const t = await prisma.waTemplate.update({ where: { id: cur.id }, data: { ...d, paramCount: paramCount(d.body) } });
   res.json(t);
 }));
 r.delete('/templates/:id', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {

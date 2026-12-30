@@ -1370,6 +1370,8 @@ model WaBroadcastRecipient {
 /// Approved WhatsApp message templates — synced from the Chatwoot inbox or registered manually.
 model WaTemplate {
   id             String   @id @default(cuid())
+  /// Connected WhatsApp account it belongs to: waba:<id>, inbox:<account>:<inbox>, or '' for an earlier number
+  account        String   @default("")
   name           String
   language       String   @default("en")
   category       String   @default("MARKETING")
@@ -1399,7 +1401,7 @@ model WaTemplate {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  @@unique([name, language])
+  @@unique([account, name, language])
   @@map("wa_templates")
 }
 

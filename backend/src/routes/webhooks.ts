@@ -144,7 +144,7 @@ r.post('/meta', ah(async (req: any, res) => {
         if (field === 'message_template_status_update') {
           const status = v.event === 'REINSTATED' ? 'APPROVED' : String(v.event ?? '').toUpperCase();
           if (['APPROVED', 'PENDING', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'DELETED'].includes(status))
-            await prisma.waTemplate.updateMany({ where: { name: String(v.message_template_name), language: String(v.message_template_language) }, data: { status, rejectedReason: v.reason && v.reason !== 'NONE' ? String(v.reason).slice(0, 300) : null } });
+            await prisma.waTemplate.updateMany({ where: { account: `waba:${c.wabaId}`, name: String(v.message_template_name), language: String(v.message_template_language) }, data: { status, rejectedReason: v.reason && v.reason !== 'NONE' ? String(v.reason).slice(0, 300) : null } });
         }
         if (field !== 'messages' || String(v.metadata?.phone_number_id) !== c.phoneNumberId) continue;
         for (const s of v.statuses ?? []) await onMetaStatus(s);

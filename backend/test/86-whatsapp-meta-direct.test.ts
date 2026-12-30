@@ -127,7 +127,7 @@ describe('webhook security', () => {
 
 describe('templates', () => {
   it('syncs every page from Meta, maps named variables and retires templates that are gone', async () => {
-    await prisma.waTemplate.create({ data: { name: 'md_gone', body: 'x', status: 'APPROVED' } });
+    await prisma.waTemplate.create({ data: { account: 'waba:777', name: 'md_gone', body: 'x', status: 'APPROVED' } });
     const r = await api('post', '/templates/sync');
     expect(r.body, JSON.stringify(r.body)).toMatchObject({ found: 3, created: 3 });
     const t = (name: string) => prisma.waTemplate.findFirstOrThrow({ where: { name } });
@@ -159,6 +159,26 @@ describe('templates', () => {
     expect(lib.versions.map((v: any) => v.language)).toContain('ml');
     expect((await api('post', `/templates/${imp.body.id}/submit`, {})).status).toBe(200);
     expect(calls.filter((c) => c.path.endsWith('/message_templates') && c.method === 'POST').at(-1)!.body).toMatchObject({ language: 'ml', name: 'nx_fee_reminder' });
+  });
+
+  it('keeps the templates of an earlier number apart: not offered or sent, but can be copied as drafts', async () => {
+    const old = await prisma.waTemplate.create({ data: { name: 'md_old', body: 'Hi {{1}} there', paramCount: 1, status: 'APPROVED' } });
+    const twin = await prisma.waTemplate.create({ data: { name: 'md_batch', body: 'Old text', status: 'APPROVED' } });
+    const names = (x: any[]) => x.map((t) => t.name);
+    expect(names((await api('get', '/templates')).body.items)).not.toContain('md_old'); // what the inbox and the editor offer
+    const all = (await api('get', '/templates?all=1')).body;
+    expect(names(all.items)).not.toContain('md_old');
+    expect(names(all.previous)).toEqual(expect.arrayContaining(['md_old', 'md_batch']));
+    expect(all.number).toMatchObject({ phone: '+91 98000 00000' });
+    const { l } = await launch({ audience: people(90), messageType: 'TEMPLATE', content: 'Hi {{1}} there', templateName: 'md_old', templateLanguage: 'en', templateParams: ['x'] });
+    expect(l.status).toBe(400);
+    expect(l.body.error.message).toMatch(/connected WhatsApp number/);
+    expect((await api('post', `/templates/${old.id}/submit`)).status).toBe(400);
+    expect((await api('put', `/templates/${old.id}`, { name: 'md_old', body: 'y' })).status).toBe(400);
+    expect((await api('post', '/templates/copy', { ids: [old.id, twin.id] })).body).toEqual({ copied: 1, skipped: 1 });
+    expect(await prisma.waTemplate.findFirstOrThrow({ where: { name: 'md_old', account: 'waba:777' } })).toMatchObject({ status: 'DRAFT', body: 'Hi {{1}} there', metaId: null });
+    expect((await prisma.waTemplate.findUniqueOrThrow({ where: { id: old.id } })).status).toBe('APPROVED'); // untouched
+    expect(sends()).toHaveLength(0);
   });
 
   it('every library template can be submitted (no variable at the start or end)', async () => {
@@ -209,7 +229,7 @@ describe('sending', () => {
   it('refuses unknown templates at launch', async () => {
     const { l } = await launch({ audience: people(5), messageType: 'TEMPLATE', content: 'x', templateName: 'md_nope' });
     expect(l.status).toBe(400);
-    expect(l.body.error.message).toMatch(/Sync templates/);
+    expect(l.body.error.message).toMatch(/connected WhatsApp number/);
   });
 
   it('pauses on account errors, keeps the queue and continues after resume', async () => {

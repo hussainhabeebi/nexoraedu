@@ -13,6 +13,7 @@
 import { z } from 'zod';
 import type { Request } from 'express';
 import type { Prisma, WaBroadcast, WaBroadcastRecipient } from '#prisma';
+import { currentTemplate } from './waTemplates';
 import { prisma } from '../lib/prisma';
 import { atomic } from '../lib/db';
 import { background } from '../lib/background';
@@ -300,7 +301,7 @@ export async function checkMetaBroadcast(b: WaBroadcast) {
     if (b.mediaUrl && b.content.length > 1024) throw badRequest('A message with an attachment can have at most 1,024 characters.');
     return null;
   }
-  const t = await prisma.waTemplate.findUnique({ where: { name_language: { name: b.templateName!, language: b.templateLanguage || 'en' } } });
+  const t = await currentTemplate(b.templateName!, b.templateLanguage);
   if (!t) throw badRequest(`Template "${b.templateName}" (${b.templateLanguage || 'en'}) is not in My templates. Sync templates from WhatsApp first.`);
   if (!t.isActive) throw badRequest(`Template "${t.name}" cannot be used for broadcasts.`);
   const params = (b.templateParams as string[] | null) ?? [];
@@ -451,7 +452,7 @@ export async function prepareSender(b: WaBroadcast, provider = b.provider): Prom
   if (provider === 'META') {
     const c = await getMetaConfig();
     if (!metaReady(c)) throw new Error('Direct sending through Meta is switched off or not fully set up');
-    const t = b.messageType === 'TEMPLATE' ? await prisma.waTemplate.findUnique({ where: { name_language: { name: b.templateName!, language: b.templateLanguage || 'en' } } }) : null;
+    const t = b.messageType === 'TEMPLATE' ? await currentTemplate(b.templateName!, b.templateLanguage) : null;
     const media = await metaMedia(c, b);
     const needsHeader = t?.headerType === 'TEXT' && /\{\{/.test(t.header ?? '');
     const dyn = dynamicButtons(t?.buttons);
@@ -634,8 +635,8 @@ export async function onMetaStatus(s: MetaStatus) {
   return true;
 }
 
-const STOP_WORDS = /^\s*(stop|stop all|stop promotions|unsubscribe|opt[\s-]?out)\s*[.!]*\s*$/i;
-const START_WORDS = /^\s*(start|subscribe|opt[\s-]?in)\s*[.!]*\s*$/i;
+const STOP_WORDS = /^\s*(stop|stop all|stop promotions|unsubscribe|opt[\s-]?out)[\s.!]*$/i;
+const START_WORDS = /^\s*(start|subscribe|opt[\s-]?in)[\s.!]*$/i;
 export const OPT_OUT_REPLY = 'You have been unsubscribed from our WhatsApp updates. Reply START at any time to subscribe again.';
 export const OPT_IN_REPLY = 'Welcome back! You will receive our WhatsApp updates again.';
 

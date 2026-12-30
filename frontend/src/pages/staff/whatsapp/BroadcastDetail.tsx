@@ -29,7 +29,7 @@ export default function BroadcastDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const b = useGet<any>(`/whatsapp/broadcasts/${id}`, { refetchInterval: (q: any) => (['SENDING', 'SCHEDULED'].includes(q.state.data?.status) ? 4000 : false) });
-  const tpl = useGet<{ items: any[] }>('/whatsapp/templates?all=1');
+  const tpl = useGet<{ items: any[]; previous: any[] }>('/whatsapp/templates?all=1');
   const [filter, setFilter] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -50,7 +50,7 @@ export default function BroadcastDetail() {
   if (!b.data) return null;
   const x = b.data;
   const s = x.stats;
-  const template = tpl.data?.items.find((t) => t.name === x.templateName && t.language === (x.templateLanguage || 'en'));
+  const template = [...(tpl.data?.items ?? []), ...(tpl.data?.previous ?? [])].find((t) => t.name === x.templateName && t.language === (x.templateLanguage || 'en'));
   const body = x.preview ?? (x.messageType === 'TEMPLATE' ? fillPreview(x.content, x.templateParams ?? [], SAMPLE_VARS) : fillPreview(x.content, [], SAMPLE_VARS));
   const prog = progressOf(s);
   const retryable = s.failed - (x.failures ?? []).reduce((n: number, f: any) => n + (f.permanent ? f.count : 0), 0);

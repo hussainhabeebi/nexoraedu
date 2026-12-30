@@ -142,7 +142,7 @@ const MATRIX: Record<string, Exp> = {
   'PUT /whatsapp/conversations/:id/contact': WA, 'GET /whatsapp/canned-responses': WA, 'POST /whatsapp/canned-responses': WA, 'DELETE /whatsapp/canned-responses/:id': WA,
   // ── WhatsApp broadcasts, templates and opt-outs ──
   'GET /whatsapp/meta/config': SA, 'PUT /whatsapp/meta/config': SA, 'POST /whatsapp/meta/test': SA, 'POST /whatsapp/meta/subscribe': SA, 'GET /whatsapp/meta/status': WA_B,
-  'POST /whatsapp/templates/:id/submit': WA_B, 'GET /webhooks/meta': PUBLIC, 'POST /webhooks/meta': PUBLIC,
+  'POST /whatsapp/templates/:id/submit': WA_B, 'POST /whatsapp/templates/copy': WA_B, 'GET /webhooks/meta': PUBLIC, 'POST /webhooks/meta': PUBLIC,
   'GET /whatsapp/broadcasts/variables': WA_B, 'GET /whatsapp/broadcasts/overview': WA_B, 'GET /whatsapp/broadcasts': WA_B, 'POST /whatsapp/broadcasts/preview': WA_B,
   'POST /whatsapp/broadcasts': WA_B, 'GET /whatsapp/broadcasts/:id': WA_B, 'PUT /whatsapp/broadcasts/:id': WA_B, 'DELETE /whatsapp/broadcasts/:id': WA_B,
   'POST /whatsapp/broadcasts/:id/test': WA_B, 'POST /whatsapp/broadcasts/:id/launch': WA_B, 'POST /whatsapp/broadcasts/:id/unschedule': WA_B,

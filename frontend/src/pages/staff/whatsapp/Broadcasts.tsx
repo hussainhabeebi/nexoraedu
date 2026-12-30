@@ -254,31 +254,35 @@ function TemplateLibrary() {
 
 // ───────────── My templates ─────────────
 
-const EMPTY_TPL = { name: '', language: 'en', category: 'MARKETING', headerType: 'NONE', header: '', headerMediaUrl: '', body: '', footer: '', status: 'APPROVED', isActive: true };
+const EMPTY_TPL = { name: '', language: 'en', category: 'MARKETING', headerType: 'NONE', header: '', headerMediaUrl: '', body: '', footer: '', status: 'DRAFT', isActive: true };
 
 function MyTemplates() {
   const { can } = useAuth();
-  const list = useGet<{ items: any[] }>('/whatsapp/templates?all=1');
+  const list = useGet<{ items: any[]; previous: any[]; number: { name: string | null; phone: string | null } | null }>('/whatsapp/templates?all=1');
+  const copy = useMut((ids: string[]) => api('/whatsapp/templates/copy', { body: { ids } }), { success: (r: any) => (r.copied ? `${r.copied} template(s) copied as drafts` : 'Already added for this number'), invalidate: ['/whatsapp/templates'] });
   const [edit, setEdit] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
   const sync = useMut(() => api('/whatsapp/templates/sync', { body: {} }), { success: (r: any) => `Found ${r.found} template(s) on WhatsApp · ${r.created} new, ${r.updated} updated${r.removed ? `, ${r.removed} no longer on WhatsApp` : ''}`, invalidate: ['/whatsapp/templates'] });
-  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, source: undefined, buttons: undefined, libraryKey: undefined, metaId: undefined, paramNames: undefined, quality: undefined, rejectedReason: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
+  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, account: undefined, source: undefined, buttons: undefined, libraryKey: undefined, metaId: undefined, paramNames: undefined, quality: undefined, rejectedReason: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
   const del = useMut((id: string) => api(`/whatsapp/templates/${id}`, { method: 'DELETE' }), { success: 'Template removed', invalidate: ['/whatsapp/templates'] });
   const submit = useMut((id: string) => api(`/whatsapp/templates/${id}/submit`, { body: {} }), { success: (t: any) => (t.status === 'APPROVED' ? 'Approved by WhatsApp' : 'Sent to WhatsApp for approval'), invalidate: ['/whatsapp/templates'] });
   const manage = can('whatsapp:broadcast') || can('settings:manage');
+  const have = new Set(list.data?.items.map((t) => `${t.name}|${t.language}`));
+  const previous = (list.data?.previous ?? []).filter((t) => !have.has(`${t.name}|${t.language}`));
   const direct = useGet<any>('/whatsapp/meta/status', { enabled: can('whatsapp:broadcast') }).data?.provider === 'META';
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap justify-end gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+        <p className="mr-auto text-sm text-slate-600">Templates for {list.data?.number ? <b>{[list.data.number.name, list.data.number.phone].filter(Boolean).join(' · ')}</b> : 'the connected WhatsApp number'}. Each WhatsApp account needs its own approved templates.</p>
         {manage && <button className="btn-secondary" onClick={() => sync.mutate(undefined)} disabled={sync.isPending}><RefreshCw className={cx('h-4 w-4', sync.isPending && 'animate-spin')} /> Sync from WhatsApp</button>}
-        {manage && <button className="btn-primary" onClick={() => setEdit({ ...EMPTY_TPL, status: direct ? 'DRAFT' : 'APPROVED' })}><Plus className="h-4 w-4" /> Add template</button>}
+        {manage && <button className="btn-primary" onClick={() => setEdit({ ...EMPTY_TPL })}><Plus className="h-4 w-4" /> Add template</button>}
       </div>
       <DataTable
         rows={list.data?.items ?? []}
         loading={list.isLoading}
         onRowClick={setPreview}
-        empty={<Empty icon={<BookOpenCheck className="h-6 w-6" />} title="No templates yet" hint="Sync the approved templates from your WhatsApp inbox, or add some from the education library." />}
+        empty={<Empty icon={<BookOpenCheck className="h-6 w-6" />} title="No templates for this number yet" hint="Sync the approved templates from your WhatsApp inbox, or add some from the education library." />}
         columns={[
           { key: 'name', header: 'Template', cell: (t: any) => <div><p className="font-mono text-sm font-medium">{t.name}</p><p className="text-xs text-slate-500">{languageLabel(t.language)} ({t.language}) · {t.category.toLowerCase()}{t.headerType !== 'NONE' && ` · ${t.headerType.toLowerCase()} header`}</p></div> },
           { key: 'body', header: 'Body', cell: (t: any) => <p className="max-w-md truncate text-xs text-slate-600">{t.body}</p> },
@@ -296,6 +300,24 @@ function MyTemplates() {
           },
         ]}
       />
+      {!!previous.length && (
+        <details className="card mt-5 p-4">
+          <summary className="cursor-pointer text-sm font-semibold">Templates from an earlier number ({previous.length})</summary>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-600">These cannot be sent from the connected number. Copy the ones you need, then get them approved for this number.</p>
+            {manage && previous.length > 1 && <button className="btn-secondary btn-sm" disabled={copy.isPending} onClick={() => copy.mutate(previous.slice(0, 100).map((t) => t.id))}><Copy className="h-4 w-4" /> Copy all as drafts</button>}
+          </div>
+          <ul className="mt-3 divide-y divide-slate-100">
+            {previous.map((t) => (
+              <li key={t.id} className="flex items-center gap-3 py-2">
+                <button className="min-w-0 flex-1 text-left" onClick={() => setPreview(t)}><p className="font-mono text-sm font-medium">{t.name} <span className="font-sans text-xs font-normal text-slate-500">{languageLabel(t.language)} ({t.language})</span></p><p className="truncate text-xs text-slate-600">{t.body}</p></button>
+                {manage && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={copy.isPending} onClick={() => copy.mutate([t.id])}>Copy as draft</button>}
+                {manage && <button className="btn-ghost btn-sm text-rose-600" aria-label={`Remove ${t.name}`} onClick={() => confirm(`Remove "${t.name}" from Nexora? (It stays in WhatsApp.)`) && del.mutate(t.id)}><Trash2 className="h-4 w-4" /></button>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <Modal open={!!preview} onClose={() => setPreview(null)} title={<span className="font-mono">{preview?.name}</span>} size="sm">
         {preview && <PhonePreview m={{ headerType: preview.headerType, header: preview.header, mediaUrl: preview.headerMediaUrl, body: preview.body, footer: preview.footer, buttons: preview.buttons }} />}
       </Modal>
@@ -303,7 +325,7 @@ function MyTemplates() {
         {edit && (
           <div className="grid gap-6 md:grid-cols-[1fr_280px]">
             <div className="space-y-4">
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? 'New template: save it as a draft, then choose “Submit to WhatsApp”. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message.'}</p>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? 'New template: save it as a draft, then choose “Submit to WhatsApp”. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message. Set the status to approved only after WhatsApp Manager shows it as active for this number.'}</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input label="Template name" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} className="sm:col-span-2" />
                 <Select label="Language" required value={edit.language} disabled={!!edit.metaId || edit.source === 'SYNCED'} onChange={(e) => setEdit({ ...edit, language: e.target.value })} options={languageOptions(edit.language)} hint={edit.metaId || edit.source === 'SYNCED' ? 'Set on WhatsApp. Add a new template for another language.' : 'WhatsApp treats each language as a separate template.'} />

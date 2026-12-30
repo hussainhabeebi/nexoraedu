@@ -84,7 +84,7 @@ describe('template library & registry', () => {
     const r = await request(app).post('/api/v1/whatsapp/templates/sync').set(as(admin));
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.found).toBe(1);
-    const t = await prisma.waTemplate.findUniqueOrThrow({ where: { name_language: { name: 'nx_batch_starting', language: 'en' } } });
+    const t = await prisma.waTemplate.findFirstOrThrow({ where: { name: 'nx_batch_starting', language: 'en', account: { startsWith: 'inbox:' } } });
     expect(t).toMatchObject({ status: 'APPROVED', headerType: 'IMAGE', headerMediaUrl: 'https://cdn.example.com/batch.jpg', paramCount: 2 });
   });
 });
