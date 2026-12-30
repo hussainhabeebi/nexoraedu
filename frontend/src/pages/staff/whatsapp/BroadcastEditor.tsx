@@ -9,7 +9,7 @@ import { parseCsv } from '@/lib/csv';
 import { useBatches, useCourses, useGet, useMasters, useMut, useStaff } from '@/lib/hooks';
 import { num, toLocalInput } from '@/lib/format';
 import { Badge, cx, Input, Modal, PageHeader, PageLoader, Select, Spinner, Textarea, useDebounced } from '@/components/ui';
-import { fillPreview, fmtMinutes, HOURLY_LIMIT, MediaField, PhonePreview, SAMPLE_VARS, sendMinutes } from '@/components/wa/WaKit';
+import { fillPreview, fmtMinutes, MediaField, PhonePreview, SAMPLE_VARS, sendMinutes, useHourlyLimit } from '@/components/wa/WaKit';
 
 const LEAD_STATUSES = ['NEW', 'CONTACTED', 'INTERESTED', 'COUNSELLED', 'APPLICATION', 'ADMITTED', 'NOT_INTERESTED', 'LOST'];
 const STUDENT_STATUSES = ['ADMITTED', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'WITHDRAWN'];
@@ -24,12 +24,14 @@ interface Form {
   templateLanguage: string;
   templateCategory: string;
   templateParams: string[];
+  headerParam: string;
+  buttonParams: Record<string, string>;
   mediaType: string | null;
   mediaUrl: string;
   ratePerMinute: number;
 }
 const EMPTY: Form = {
-  name: '', description: '', audience: {}, messageType: 'TEMPLATE', content: '', templateName: '', templateLanguage: 'en', templateCategory: 'MARKETING', templateParams: [], mediaType: null, mediaUrl: '', ratePerMinute: 30,
+  name: '', description: '', audience: {}, messageType: 'TEMPLATE', content: '', templateName: '', templateLanguage: 'en', templateCategory: 'MARKETING', templateParams: [], headerParam: '', buttonParams: {}, mediaType: null, mediaUrl: '', ratePerMinute: 30,
 };
 
 function Chips({ options, value, onChange }: { options: { value: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
@@ -66,6 +68,8 @@ export default function BroadcastEditor() {
   const [sp] = useSearchParams();
   const nav = useNavigate();
   const { can, user } = useAuth();
+  const hourly = useHourlyLimit();
+  const direct = useGet<any>('/whatsapp/meta/status').data?.provider === 'META';
   const existing = useGet<any>(id ? `/whatsapp/broadcasts/${id}` : null);
   const templates = useGet<{ items: any[] }>('/whatsapp/templates');
   const library = useGet<{ items: any[] }>(sp.get('library') ? '/whatsapp/templates/library' : null);
@@ -88,7 +92,7 @@ export default function BroadcastEditor() {
     if (id && existing.data && !loaded) {
       const b = existing.data;
       if (b.status !== 'DRAFT') return nav(`/staff/whatsapp/broadcasts/${id}`, { replace: true });
-      setF({ ...EMPTY, ...b, description: b.description ?? '', templateName: b.templateName ?? '', templateLanguage: b.templateLanguage ?? 'en', templateCategory: b.templateCategory ?? 'MARKETING', templateParams: b.templateParams ?? [], mediaUrl: b.mediaUrl ?? '', audience: b.audience ?? {} });
+      setF({ ...EMPTY, ...b, description: b.description ?? '', templateName: b.templateName ?? '', templateLanguage: b.templateLanguage ?? 'en', templateCategory: b.templateCategory ?? 'MARKETING', templateParams: b.templateParams ?? [], headerParam: b.headerParam ?? '', buttonParams: b.buttonParams ?? {}, mediaUrl: b.mediaUrl ?? '', audience: b.audience ?? {} });
       if (b.audience?.manual?.length) setCsvCols([...new Set<string>(b.audience.manual.flatMap((m: any) => Object.keys(m.vars ?? {})))]);
       setLoaded(true);
     }
@@ -109,12 +113,16 @@ export default function BroadcastEditor() {
   }, [sp, loaded, library.data, templates.data]);
 
   const tpl = useMemo(() => templates.data?.items.find((t) => t.name === f.templateName && t.language === f.templateLanguage), [templates.data, f.templateName, f.templateLanguage]);
+  const headerVar = tpl?.headerType === 'TEXT' && /\{\{/.test(tpl.header ?? '');
+  // Buttons that need a value: links that end in a variable, and coupon codes.
+  const dynButtons: { i: number; b: any }[] = (tpl?.buttons ?? []).map((b: any, i: number) => ({ i, b })).filter(({ b }: any) => b.type === 'COPY_CODE' || (b.type === 'URL' && /\{\{/.test(b.url ?? '')));
+  const extrasMissing = f.messageType === 'TEMPLATE' && direct && ((headerVar && !f.headerParam.trim()) || dynButtons.some(({ i }) => !f.buttonParams[i]?.trim()));
   const aud = f.audience;
   const set = (p: Partial<Form>) => setF((x) => ({ ...x, ...p }));
   const setAud = (k: keyof Form['audience'], v: any) => setF((x) => ({ ...x, audience: { ...x.audience, [k]: v } }));
 
   // Live audience estimate
-  const dAud = useDebounced(JSON.stringify(aud), 500);
+  const dAud = useDebounced(JSON.stringify({ audience: aud, templateParams: f.messageType === 'TEMPLATE' ? f.templateParams : [] }), 500);
   const hasAud = !!(aud.leads || aud.students || aud.manual?.length);
   const [est, setEst] = useState<any>(null);
   const [estLoading, setEstLoading] = useState(false);
@@ -122,7 +130,7 @@ export default function BroadcastEditor() {
     if (!hasAud) return setEst(null);
     let off = false;
     setEstLoading(true);
-    api('/whatsapp/broadcasts/preview', { body: { audience: JSON.parse(dAud) } })
+    api('/whatsapp/broadcasts/preview', { body: JSON.parse(dAud) })
       .then((r) => !off && setEst(r))
       .catch((e) => !off && setEst({ error: e.message }))
       .finally(() => !off && setEstLoading(false));
@@ -132,7 +140,7 @@ export default function BroadcastEditor() {
   const sampleVars = useMemo(() => ({ ...SAMPLE_VARS, ...(est?.sample?.[0]?.vars ?? {}) }), [est]);
   const previewMsg = useMemo(() => {
     if (f.messageType === 'TEMPLATE' && tpl)
-      return { headerType: f.mediaType ?? tpl.headerType, header: tpl.header, mediaUrl: f.mediaUrl || tpl.headerMediaUrl, body: fillPreview(tpl.body, f.templateParams, sampleVars), footer: tpl.footer, buttons: tpl.buttons };
+      return { headerType: f.mediaType ?? tpl.headerType, header: tpl.header && fillPreview(tpl.header, [f.headerParam], sampleVars), mediaUrl: f.mediaUrl || tpl.headerMediaUrl, body: fillPreview(tpl.body, f.templateParams, sampleVars), footer: tpl.footer, buttons: tpl.buttons };
     return { headerType: f.mediaType ?? 'NONE', mediaUrl: f.mediaUrl, body: fillPreview(f.content || 'Your message appears here…', [], sampleVars) };
   }, [f, tpl, sampleVars]);
 
@@ -141,6 +149,8 @@ export default function BroadcastEditor() {
     content: f.messageType === 'TEMPLATE' ? tpl?.body ?? f.content : f.content,
     templateName: f.messageType === 'TEMPLATE' ? f.templateName : null,
     templateParams: f.messageType === 'TEMPLATE' ? f.templateParams : [],
+    headerParam: f.messageType === 'TEMPLATE' && headerVar ? f.headerParam : null,
+    buttonParams: f.messageType === 'TEMPLATE' ? Object.fromEntries(dynButtons.map((b) => [b.i, f.buttonParams[b.i] ?? ''])) : {},
     mediaType: f.mediaUrl ? f.mediaType ?? 'IMAGE' : null,
     mediaUrl: f.mediaUrl || null,
   });
@@ -178,10 +188,11 @@ export default function BroadcastEditor() {
     f.messageType === 'TEMPLATE' && !tpl ? 'Choose an approved template.' : null,
     missingParams.length ? `Fill template variable ${missingParams.map((i) => `{{${i + 1}}}`).join(', ')}.` : null,
     needsMedia ? `This template needs a ${tpl.headerType.toLowerCase()} header.` : null,
+    extrasMissing ? 'Fill the values for the template header and buttons.' : null,
     f.messageType === 'TEXT' && !f.content.trim() ? 'Write the message.' : null,
     f.name.trim().length < 3 ? 'Give the broadcast a name (3+ characters).' : null,
   ].filter(Boolean) as string[];
-  const stepOk = [!!est?.total, f.messageType === 'TEMPLATE' ? !!tpl && !missingParams.length && !needsMedia : !!f.content.trim(), errs.length === 0];
+  const stepOk = [!!est?.total, f.messageType === 'TEMPLATE' ? !!tpl && !missingParams.length && !needsMedia && !extrasMissing : !!f.content.trim(), errs.length === 0];
 
   const VarChips = ({ onPick }: { onPick: (v: string) => void }) => (
     <div className="flex flex-wrap gap-1">
@@ -296,7 +307,7 @@ export default function BroadcastEditor() {
                         const t = templates.data?.items.find((x) => `${x.name}|${x.language}` === e.target.value);
                         if (!t) return set({ templateName: '' });
                         const lib = library.data?.items.find((x) => x.name === t.name);
-                        set({ templateName: t.name, templateLanguage: t.language, templateCategory: t.category, content: t.body, templateParams: Array.from({ length: t.paramCount }, (_, i) => f.templateParams[i] ?? lib?.params?.[i] ?? (i === 0 ? '{{firstName}}' : '')), mediaType: ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) ? t.headerType : null, mediaUrl: '' });
+                        set({ templateName: t.name, templateLanguage: t.language, templateCategory: t.category, content: t.body, headerParam: '', buttonParams: {}, templateParams: Array.from({ length: t.paramCount }, (_, i) => f.templateParams[i] ?? lib?.params?.[i] ?? (i === 0 ? '{{firstName}}' : '')), mediaType: ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) ? t.headerType : null, mediaUrl: '' });
                       }} />
                     <Link to="/staff/whatsapp/broadcasts?tab=library" className="btn-ghost mb-0.5 text-sm">Library</Link>
                   </div>
@@ -318,6 +329,9 @@ export default function BroadcastEditor() {
                           ))}
                         </div>
                       )}
+                      {direct && headerVar && <Input label="Header variable" required value={f.headerParam} onChange={(e) => set({ headerParam: e.target.value })} hint={`Header: ${tpl.header}`} />}
+                      {direct && dynButtons.map(({ i, b }) => <Input key={i} label={b.type === 'COPY_CODE' ? 'Coupon code' : `Link ending for “${b.text}”`} required value={f.buttonParams[i] ?? ''} onChange={(e) => set({ buttonParams: { ...f.buttonParams, [i]: e.target.value } })} hint={b.type === 'COPY_CODE' ? 'Copied when the person taps the button.' : `Replaces the variable in ${b.url}`} />)}
+                      {direct && est?.missing > 0 && !missingParams.length && <p className="flex gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800"><Info className="h-4 w-4 shrink-0" /><span><b>{num(est.missing)} contact(s)</b> have an empty value for one of these variables and will not get the message. Add a fallback, for example <code className="font-mono">{'{{course|our courses}}'}</code>.</span></p>}
                     </>
                   )}
                   {!templates.data?.items.length && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">No approved templates yet. Sync them from WhatsApp, or add one from the <Link className="link" to="/staff/whatsapp/broadcasts?tab=library">education template library</Link>.</p>}
@@ -353,7 +367,7 @@ export default function BroadcastEditor() {
                     </div>
                     {schedule.mode === 'later' && <input type="datetime-local" className="input mt-2" value={schedule.at} min={toLocalInput(new Date())} onChange={(e) => setSchedule({ ...schedule, at: e.target.value })} />}
                   </div>
-                  <Select label="Sending speed" value={String(f.ratePerMinute)} onChange={(e) => set({ ratePerMinute: Number(e.target.value) })} hint={est?.total ? `≈ ${fmtMinutes(sendMinutes(est.total, f.ratePerMinute))} for ${num(est.total)} recipients${est.total > HOURLY_LIMIT ? ` (max ${HOURLY_LIMIT} per hour)` : ''}` : `Slower sending protects your number’s quality rating. Max ${HOURLY_LIMIT} messages per hour.`}
+                  <Select label="Sending speed" value={String(f.ratePerMinute)} onChange={(e) => set({ ratePerMinute: Number(e.target.value) })} hint={est?.total ? `≈ ${fmtMinutes(sendMinutes(est.total, f.ratePerMinute, hourly))} for ${num(est.total)} recipients${est.total > hourly ? ` (max ${hourly} per hour)` : ''}` : `Slower sending protects your number’s quality rating. Max ${hourly} messages per hour.`}
                     options={[10, 20, 30, 60, 120, 240].map((n) => ({ value: String(n), label: `${n} messages / minute` }))} />
                 </div>
               </div>
@@ -367,7 +381,7 @@ export default function BroadcastEditor() {
                 {errs.length > 0 && <ul className="mt-4 space-y-1 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{errs.map((e) => <li key={e}>• {e}</li>)}</ul>}
               </div>
               <div className="card flex flex-wrap items-end gap-2 p-5">
-                <Input className="flex-1" label="Send a test first" placeholder="Your WhatsApp number" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} hint="Variables are filled with sample values; the message is marked [TEST]." />
+                <Input className="flex-1" label="Send a test first" placeholder="Your WhatsApp number" value={testPhone} onChange={(e) => setTestPhone(e.target.value)} hint={f.messageType === 'TEMPLATE' && direct ? 'Variables are filled with sample values; the template is sent exactly as approved.' : 'Variables are filled with sample values; the message is marked [TEST].'} />
                 <button className="btn-secondary mb-5" disabled={testPhone.length < 7 || testSend.isPending || f.name.trim().length < 3} onClick={() => testSend.mutate(undefined)}>{testSend.isPending ? <Spinner className="h-4 w-4" /> : <FlaskConical className="h-4 w-4" />} Send test</button>
               </div>
             </div>
@@ -420,7 +434,7 @@ export default function BroadcastEditor() {
         footer={<><button className="btn-secondary" onClick={() => setConfirm(false)}>Cancel</button><button className="btn-success" disabled={launch.isPending} onClick={() => launch.mutate(undefined)}>{launch.isPending ? <Spinner className="h-4 w-4 text-white" /> : <Rocket className="h-4 w-4" />} Confirm</button></>}>
         <p className="text-sm text-slate-600">
           <b>{num(est?.total ?? 0)}</b> people will receive “{f.name}” from your WhatsApp number{schedule.mode === 'later' ? <> on <b>{new Date(schedule.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</b></> : ' starting now'}, at up to {f.ratePerMinute} messages a minute.
-          {(est?.total ?? 0) > HOURLY_LIMIT && <> At most <b>{HOURLY_LIMIT} messages go out per hour</b>: the first {HOURLY_LIMIT} go out in the first hour, and the remaining <b>{num((est?.total ?? 0) - HOURLY_LIMIT)}</b> are sent automatically over the next hours (about {fmtMinutes(sendMinutes(est?.total ?? 0, f.ratePerMinute))} in total).</>}
+          {(est?.total ?? 0) > hourly && <> At most <b>{hourly} messages go out per hour</b>: the first {hourly} go out in the first hour, and the remaining <b>{num((est?.total ?? 0) - hourly)}</b> are sent automatically over the next hours (about {fmtMinutes(sendMinutes(est?.total ?? 0, f.ratePerMinute, hourly))} in total).</>}
           The audience is captured at launch. You can pause or cancel at any time from the report. Sent by <b>{user?.name}</b>.
         </p>
       </Modal>

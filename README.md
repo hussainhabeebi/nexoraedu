@@ -4,7 +4,7 @@ A role-based web portal covering the full student journey from the SRS v1.0:
 
 **Lead → Enquiry → Counselling → Application → Admission → Student → Course/Batch → Finance → Attendance → Assessment → Examination → Result → Certificate → Reports → Dashboard**
 
-WhatsApp messaging runs through **Chatwoot** (`app.aiingo.com`), using your WhatsApp inbox ID and API access token.
+One-to-one WhatsApp messaging runs through **Chatwoot** (`app.aiingo.com`), using your WhatsApp inbox ID and API access token. **Broadcasts** are sent directly through the **Meta Graph API** (WhatsApp Cloud API).
 
 | Part | Stack |
 |---|---|
@@ -64,14 +64,27 @@ Home (fee balance and next due, attendance, upcoming classes, exams, results) ·
 
 You can also provide these values as Worker secrets (`CHATWOOT_*`).
 
-**Broadcasts** (Staff → **WhatsApp broadcasts**, permission `whatsapp:broadcast`):
-- WhatsApp only allows business-initiated messages through **approved templates**. Add a library template (or your own) under *My templates*, create the same name and body in WhatsApp Manager, then **Sync from WhatsApp** to mark it approved. Free-text broadcasts only reach contacts who messaged you in the last 24 hours.
-- The every-minute Cron Trigger sends queued recipients at the campaign's speed (messages/minute, at most 100 per minute) with a cap of **250 messages per rolling hour across all campaigns**. Recipients over the cap stay queued and go out automatically as the hour frees up; the broadcasts page and report show the hourly usage and when sending resumes. The worker pauses the campaign automatically if Chatwoot is unreachable or the integration is disabled. Each recipient is claimed with a compare-and-set update, so overlapping runs never send twice.
+**Broadcasts** (Staff → **WhatsApp broadcasts**, permission `whatsapp:broadcast`) go straight from Nexora to the Meta Graph API. Chatwoot stays the inbox for replies.
+
+*Connect Meta once* (Super Admin → **Settings → WhatsApp**; the WhatsApp number must be on the Cloud API):
+1. In Meta for Developers create a **separate app** for Nexora with the WhatsApp product. Do not reuse the app Chatwoot uses: an app has one webhook address (Nexora refuses to replace another system's address).
+2. In Meta Business settings create a **system user**, assign the app and the WhatsApp account, and generate a permanent token with `whatsapp_business_messaging` and `whatsapp_business_management`.
+3. Enter the phone number ID, WhatsApp Business account ID, token, app ID, app secret and a verify token. **Save**, **Test connection**, then **Connect delivery reports** (registers `https://nexoraed.com/api/v1/webhooks/meta` for `messages` and `message_template_status_update`).
+4. Under *My templates* choose **Sync from WhatsApp**.
+
+Until this is done, broadcasts keep going through the Chatwoot inbox. The channel is fixed when a broadcast is launched. Secrets are stored AES-256-GCM encrypted and never shown again; webhook events must carry a valid `X-Hub-Signature-256`.
+
+*How it behaves:*
+- WhatsApp only allows business-initiated messages through **approved templates**. Add a library template (or your own) under *My templates* and choose **Submit to WhatsApp**; Meta's decision arrives on the webhook. Free-text broadcasts only reach contacts who messaged you in the last 24 hours. Image, video, document and text headers, named variables, links with a variable and coupon codes are supported; carousels, offers and one-time codes are not.
+- A variable can have a fallback for contacts without a value: `{{course|our courses}}`. The editor shows how many contacts would be left out.
+- The every-minute Cron Trigger sends queued recipients at the campaign's speed (messages/minute, at most 100 per minute for all campaigns together, shared between active ones) with a cap **per rolling hour across all campaigns** (default **250**, changeable in the Meta settings). Recipients over the cap stay queued and go out automatically. Meta's own daily limit is shown on the broadcasts page. Each recipient is claimed with a compare-and-set update, so overlapping runs never send twice.
+- Errors: token, payment, account and template problems **pause** the campaign with the reason; rate limits wait for the next run; temporary Meta errors are retried up to 3 times; 10 failures in a row with nothing sent pause the campaign. When Meta does not answer, the message is never resent automatically, and a later receipt corrects its status. **Retry failed** leaves out contacts who cannot receive messages.
+- Direct broadcasts are not in the Chatwoot chat. When a contact answers one, the campaign text is added to the conversation as a private note.
 - Uploaded header media is stored in R2 and served publicly at `/api/v1/public/wa-media/<random name>` so WhatsApp can download it. Only files uploaded as broadcast media are served there, never documents or photos.
 - Broadcast messages and STOP/START confirmations are not treated as staff replies, so they never hand a conversation over from the AI chatbot. A STOP/START reply is answered by Nexora, not by the chatbot.
 - Counselors and other roles without `leads:read_all` see only conversations of their own leads and students (API-08) in the inbox.
-- Delivered/read/failed receipts come from the *Message updated* webhook; replies within 7 days are attributed to the latest campaign. Replies of **STOP** / **UNSUBSCRIBE** add the number to *Opt-outs* (excluded from all broadcasts); **START** re-subscribes.
-- Templates with an image/video/document header send the media link in Chatwoot's structured `processed_params` format, which needs a recent Chatwoot version.
+- Delivered/read/failed receipts come from the Meta webhook (or Chatwoot's *Message updated* webhook). A reply is credited to the message it quotes, otherwise to the latest campaign of the last 7 days. Replies of **STOP** / **UNSUBSCRIBE** add the number to *Opt-outs* (excluded from all broadcasts); **START** re-subscribes.
+- Through Chatwoot, templates with an image/video/document header send the media link in the structured `processed_params` format, which needs a recent Chatwoot version.
 - The inbox's **Mine** folder matches your Nexora email to a Chatwoot agent with the same email.
 
 ---

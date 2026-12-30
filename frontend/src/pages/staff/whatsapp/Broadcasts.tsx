@@ -10,7 +10,7 @@ import { useGet, useMut } from '@/lib/hooks';
 import { ago, d, dt, num } from '@/lib/format';
 import { DataTable } from '@/components/DataTable';
 import { Badge, cx, Empty, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Textarea, useDebounced } from '@/components/ui';
-import { ActiveBroadcasts, fillPreview, MediaField, PhonePreview, pct, SAMPLE_VARS, StatusBar, VerticalSlides, WaText } from '@/components/wa/WaKit';
+import { ActiveBroadcasts, dailyLimitLabel, fillPreview, MediaField, PhonePreview, pct, SAMPLE_VARS, StatusBar, VerticalSlides, WaText } from '@/components/wa/WaKit';
 
 type Tab = 'campaigns' | 'library' | 'templates' | 'optouts';
 
@@ -19,6 +19,8 @@ export default function Broadcasts() {
   const tab = (sp.get('tab') as Tab) || 'campaigns';
   const ov = useGet<any>('/whatsapp/broadcasts/overview', { refetchInterval: 30_000 });
   const o = ov.data;
+  const { can } = useAuth();
+  const channel = useGet<any>('/whatsapp/meta/status').data;
   return (
     <div>
       <PageHeader
@@ -36,6 +38,24 @@ export default function Broadcasts() {
         <Stat label="Reply rate" value={`${pct(o?.replied ?? 0, o?.sent ?? 0)}%`} hint={`${num(o?.replied ?? 0)} replies`} tone="violet" icon={<MessageSquareReply className="h-5 w-5" />} />
         <Stat label="Opted out" value={num(o?.optOuts ?? 0)} hint={`${num(o?.failed ?? 0)} failed · 30d`} tone="rose" icon={<ShieldOff className="h-5 w-5" />} />
       </div>
+      {channel && (
+        <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
+          {channel.provider === 'META' ? (
+            <>
+              <Badge status={channel.health?.error ? 'FAILED' : 'ACTIVE'}>{channel.health?.error ? 'Meta connection problem' : 'Direct through Meta'}</Badge>
+              {channel.health?.error ? <span className="text-rose-700">{channel.health.error}</span> : (
+                <span className="text-slate-600">
+                  {channel.health?.name} {channel.health?.phone}
+                  {channel.health?.quality && <> · quality <b className={channel.health.quality === 'RED' ? 'text-rose-700' : channel.health.quality === 'YELLOW' ? 'text-amber-700' : 'text-emerald-700'}>{channel.health.quality.toLowerCase()}</b></>}
+                  {channel.health?.dailyLimit && <> · {dailyLimitLabel(channel.health.dailyLimit)}</>}
+                </span>
+              )}
+            </>
+          ) : (
+            <><Badge status="PENDING">Through Chatwoot</Badge><span className="text-slate-600">Connect Meta to send directly, submit templates and get exact delivery errors.</span>{can('settings:manage') && <Link className="link" to="/staff/settings/whatsapp">Connect Meta</Link>}</>
+          )}
+        </div>
+      )}
       {o?.quota && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
           <span className="font-medium">Hourly limit</span>
@@ -140,7 +160,7 @@ function TemplateLibrary() {
   const [group, setGroup] = useState('');
   const [view, setView] = useState<'slides' | 'grid'>('slides');
   const imp = useMut(({ key, status }: { key: string; status: string }) => api(`/whatsapp/templates/library/${key}/import`, { body: { status } }), {
-    success: (t: any) => (t.status === 'APPROVED' ? `"${t.name}" is ready to broadcast` : `"${t.name}" added — submit it in WhatsApp Manager for approval`),
+    success: (t: any) => (t.status === 'APPROVED' ? `"${t.name}" is ready to broadcast` : `"${t.name}" added — submit it to WhatsApp under My templates`),
     invalidate: ['/whatsapp/templates'],
   });
   const items = useMemo(() => (lib.data?.items ?? []).filter((t) => !group || t.group === group), [lib.data, group]);
@@ -183,7 +203,7 @@ function TemplateLibrary() {
       <div className="mb-4 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
         <p>
-          Templates are pre-written for academies, in WhatsApp’s format. <b>Add to My templates</b>, then create the same name in <b>WhatsApp Manager</b> (or Chatwoot) for Meta approval. Once approved, <b>Sync from WhatsApp</b> under My templates marks it ready for broadcasts to anyone.
+          Templates are pre-written for academies, in WhatsApp’s format. <b>Add to My templates</b>, then choose <b>Submit to WhatsApp</b> there. Once Meta approves it, you can broadcast it to anyone.
           You can also use any template right away as a free-text message, which only reaches contacts who messaged you in the last 24 hours.
         </p>
       </div>
@@ -224,16 +244,18 @@ function MyTemplates() {
   const list = useGet<{ items: any[] }>('/whatsapp/templates?all=1');
   const [edit, setEdit] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
-  const sync = useMut(() => api('/whatsapp/templates/sync', { body: {} }), { success: (r: any) => `Found ${r.found} template(s) on WhatsApp · ${r.created} new, ${r.updated} updated`, invalidate: ['/whatsapp/templates'] });
-  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, source: undefined, buttons: undefined, libraryKey: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
+  const sync = useMut(() => api('/whatsapp/templates/sync', { body: {} }), { success: (r: any) => `Found ${r.found} template(s) on WhatsApp · ${r.created} new, ${r.updated} updated${r.removed ? `, ${r.removed} no longer on WhatsApp` : ''}`, invalidate: ['/whatsapp/templates'] });
+  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, source: undefined, buttons: undefined, libraryKey: undefined, metaId: undefined, paramNames: undefined, quality: undefined, rejectedReason: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
   const del = useMut((id: string) => api(`/whatsapp/templates/${id}`, { method: 'DELETE' }), { success: 'Template removed', invalidate: ['/whatsapp/templates'] });
+  const submit = useMut((id: string) => api(`/whatsapp/templates/${id}/submit`, { body: {} }), { success: (t: any) => (t.status === 'APPROVED' ? 'Approved by WhatsApp' : 'Sent to WhatsApp for approval'), invalidate: ['/whatsapp/templates'] });
   const manage = can('whatsapp:broadcast') || can('settings:manage');
+  const direct = useGet<any>('/whatsapp/meta/status', { enabled: can('whatsapp:broadcast') }).data?.provider === 'META';
 
   return (
     <div>
       <div className="mb-3 flex flex-wrap justify-end gap-2">
         {manage && <button className="btn-secondary" onClick={() => sync.mutate(undefined)} disabled={sync.isPending}><RefreshCw className={cx('h-4 w-4', sync.isPending && 'animate-spin')} /> Sync from WhatsApp</button>}
-        {manage && <button className="btn-primary" onClick={() => setEdit({ ...EMPTY_TPL })}><Plus className="h-4 w-4" /> Add template</button>}
+        {manage && <button className="btn-primary" onClick={() => setEdit({ ...EMPTY_TPL, status: direct ? 'DRAFT' : 'APPROVED' })}><Plus className="h-4 w-4" /> Add template</button>}
       </div>
       <DataTable
         rows={list.data?.items ?? []}
@@ -244,11 +266,12 @@ function MyTemplates() {
           { key: 'name', header: 'Template', cell: (t: any) => <div><p className="font-mono text-sm font-medium">{t.name}</p><p className="text-xs text-slate-500">{t.language} · {t.category.toLowerCase()}{t.headerType !== 'NONE' && ` · ${t.headerType.toLowerCase()} header`}</p></div> },
           { key: 'body', header: 'Body', cell: (t: any) => <p className="max-w-md truncate text-xs text-slate-600">{t.body}</p> },
           { key: 'params', header: 'Variables', cell: (t: any) => <span className="text-xs">{t.paramCount}</span> },
-          { key: 'status', header: 'Status', cell: (t: any) => <Badge status={t.status === 'APPROVED' ? 'APPROVED' : t.status === 'REJECTED' ? 'REJECTED' : 'PENDING'}>{t.status.toLowerCase()}</Badge> },
+          { key: 'status', header: 'Status', cell: (t: any) => <div><Badge status={t.status === 'APPROVED' ? 'APPROVED' : ['REJECTED', 'DISABLED', 'DELETED'].includes(t.status) ? 'REJECTED' : 'PENDING'}>{t.status === 'DELETED' ? 'not on WhatsApp' : t.status.toLowerCase().replace(/_/g, ' ')}</Badge>{t.rejectedReason && <p className="mt-1 max-w-[180px] text-[11px] text-rose-700">{t.rejectedReason.replace(/_/g, ' ').toLowerCase()}</p>}{['YELLOW', 'RED'].includes(t.quality) && <p className="mt-1 text-[11px] text-amber-700">{t.quality === 'RED' ? 'low' : 'medium'} quality</p>}{!t.isActive && <p className="mt-1 text-[11px] text-slate-500">not usable for broadcasts</p>}</div> },
           { key: 'source', header: 'Source', cell: (t: any) => <span className="chip bg-slate-100 text-slate-600">{t.source === 'SYNCED' ? 'WhatsApp' : t.source === 'LIBRARY' ? 'Library' : 'Manual'}</span> },
           {
             key: 'a', header: '', cell: (t: any) => manage && (
               <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                {direct && (!t.metaId || t.status === 'REJECTED' || t.status === 'PAUSED') && t.status !== 'DISABLED' && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={submit.isPending} onClick={() => submit.mutate(t.id)}>{submit.isPending && submit.variables === t.id ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} {t.metaId ? 'Submit again' : 'Submit to WhatsApp'}</button>}
                 <button className="btn-ghost btn-sm" onClick={() => setEdit({ ...t, header: t.header ?? '', footer: t.footer ?? '', headerMediaUrl: t.headerMediaUrl ?? '' })}>Edit</button>
                 <button className="btn-ghost btn-sm text-rose-600" onClick={() => confirm(`Remove "${t.name}" from Nexora? (It stays in WhatsApp.)`) && del.mutate(t.id)}><Trash2 className="h-4 w-4" /></button>
               </div>
@@ -263,13 +286,13 @@ function MyTemplates() {
         {edit && (
           <div className="grid gap-6 md:grid-cols-[1fr_280px]">
             <div className="space-y-4">
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message.</p>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? 'New template: save it as a draft, then choose “Submit to WhatsApp”. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message.'}</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input label="Template name" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} className="sm:col-span-2" />
                 <Input label="Language" value={edit.language} onChange={(e) => setEdit({ ...edit, language: e.target.value })} hint="en, en_US, hi, ml…" />
                 <Select label="Category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} options={['MARKETING', 'UTILITY', 'AUTHENTICATION'].map((v) => ({ value: v, label: v.toLowerCase() }))} />
                 <Select label="Header" value={edit.headerType} onChange={(e) => setEdit({ ...edit, headerType: e.target.value })} options={['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].map((v) => ({ value: v, label: v === 'NONE' ? 'No header' : v.toLowerCase() }))} />
-                <Select label="Approval status" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} options={['APPROVED', 'PENDING', 'DRAFT', 'REJECTED'].map((v) => ({ value: v, label: v.toLowerCase() }))} />
+                <Select label="Approval status" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} options={[...new Set(['APPROVED', 'PENDING', 'DRAFT', 'REJECTED', edit.status])].map((v) => ({ value: v, label: v.toLowerCase() }))} />
               </div>
               {edit.headerType === 'TEXT' && <Input label="Header text" maxLength={60} value={edit.header} onChange={(e) => setEdit({ ...edit, header: e.target.value })} />}
               {['IMAGE', 'VIDEO', 'DOCUMENT'].includes(edit.headerType) && <MediaField type={edit.headerType} value={edit.headerMediaUrl} onChange={(url) => setEdit({ ...edit, headerMediaUrl: url })} label="Default header media" hint="Used when a broadcast doesn't set its own." />}

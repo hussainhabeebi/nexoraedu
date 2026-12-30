@@ -1,17 +1,19 @@
 /** WhatsApp broadcast campaigns, approved templates and opt-outs (mounted under /whatsapp). */
 import { Router } from 'express';
 import { z } from 'zod';
-import type { Prisma } from '#prisma';
+import type { Prisma, WaBroadcast } from '#prisma';
 import { prisma } from '../lib/prisma';
 import { ah, badRequest, notFound, paging } from '../lib/http';
 import { can } from '../lib/auth';
 import { audit } from '../lib/audit';
 import { nextNumber } from '../lib/sequence';
 import { normalizePhone, toCsv } from '../lib/util';
-import { sendWhatsApp, inboxTemplates } from '../services/chatwoot';
+import { inboxTemplates } from '../services/chatwoot';
+import { getMetaConfig, metaHealth, metaReady, metaTemplates, PERMANENT_CODES, publicMetaConfig, saveMetaConfig, submitMetaTemplate, subscribeMetaWebhook, testMetaConnection } from '../services/metaWhatsApp';
+import { getSettings } from '../lib/settings';
 import { upload, verifyUploads } from '../lib/upload';
 import { atomic } from '../lib/db';
-import { audienceSchema, BROADCAST_VARIABLES, broadcastStats, HOURLY_LIMIT, hourlyQuota, launchBroadcast, loadMedia, mediaPublicUrl, renderFor, resolveAudience } from '../services/broadcast';
+import { audienceSchema, BROADCAST_VARIABLES, broadcastStats, checkMetaBroadcast, emptyVariable, fill, hourlyLimit, hourlyQuota, launchBroadcast, loadMedia, mediaPublicUrl, prepareSender, renderFor, resolveAudience } from '../services/broadcast';
 import { LIBRARY_GROUPS, libraryParamCount, TEMPLATE_LIBRARY } from '../services/templateLibrary';
 
 const r = Router();
@@ -27,10 +29,48 @@ const broadcastInput = z.object({
   templateLanguage: z.string().max(20).optional().nullable(),
   templateCategory: z.string().max(40).optional().nullable(),
   templateParams: z.array(z.string().max(1000)).max(20).default([]),
+  headerParam: z.string().max(200).optional().nullable(),
+  buttonParams: z.record(z.string().regex(/^\d$/), z.string().max(500)).optional(),
   mediaType: z.enum(['IMAGE', 'VIDEO', 'DOCUMENT']).optional().nullable(),
   mediaUrl: z.string().url().max(1000).optional().nullable().or(z.literal('').transform(() => null)),
   ratePerMinute: z.number().int().min(1).max(600).default(30),
 });
+
+// ───────────────────────────── Direct sending (Meta Graph API) ─────────────────────────────
+
+r.get('/meta/config', can('settings:manage'), ah(async (_req, res) => res.json(await publicMetaConfig())));
+r.put('/meta/config', can('settings:manage'), ah(async (req, res) => {
+  const id = (what: string) => z.string().trim().regex(/^\d*$/, `${what} must be numeric`).default('');
+  const secret = z.string().trim().max(2000).optional();
+  const d = z.object({
+    enabled: z.boolean(),
+    phoneNumberId: id('Phone number ID'), wabaId: id('WhatsApp Business account ID'), appId: id('App ID'),
+    accessToken: secret, appSecret: secret, verifyToken: secret,
+    graphVersion: z.string().trim().regex(/^v\d{1,3}\.\d$/, 'Graph API version looks like v25.0'),
+    hourlyLimit: z.number().int().min(1).max(6000),
+  }).parse(req.body);
+  const cur = await getMetaConfig();
+  if (d.enabled) {
+    if (!d.phoneNumberId || !d.wabaId || !(d.accessToken || cur.accessToken)) throw badRequest('Enter the phone number ID, WhatsApp Business account ID and access token to switch on direct sending.');
+    // Without the signed webhook there would be no delivery reports, and failures would look like successes.
+    if (!(d.appSecret || cur.appSecret) || !(d.verifyToken || cur.verifyToken)) throw badRequest('Enter the app secret and a verify token: they are needed for delivery reports.');
+  }
+  await saveMetaConfig(d);
+  const mask = (v?: string) => (v ? '***' : undefined);
+  await audit(prisma, req, 'UPDATE', 'integration', 'meta', null, { ...d, accessToken: mask(d.accessToken), appSecret: mask(d.appSecret), verifyToken: mask(d.verifyToken) });
+  res.json(await publicMetaConfig());
+}));
+r.post('/meta/test', can('settings:manage'), ah(async (_req, res) => res.json(await testMetaConnection())));
+r.post('/meta/subscribe', can('settings:manage'), ah(async (req, res) => {
+  const out = await subscribeMetaWebhook();
+  await audit(prisma, req, 'SUBSCRIBE', 'integration', 'meta');
+  res.json(out);
+}));
+/** Which channel broadcasts use, with the number's quality and daily limit. */
+r.get('/meta/status', B, ah(async (_req, res) => {
+  const c = await getMetaConfig();
+  res.json(metaReady(c) ? { provider: 'META', health: await metaHealth(c) } : { provider: 'CHATWOOT', health: null });
+}));
 
 async function getBroadcast(id: string) {
   const b = await prisma.waBroadcast.findUnique({ where: { id } });
@@ -38,7 +78,7 @@ async function getBroadcast(id: string) {
   return b;
 }
 
-r.get('/broadcasts/variables', B, (_req, res) => res.json({ items: BROADCAST_VARIABLES, hourlyLimit: HOURLY_LIMIT }));
+r.get('/broadcasts/variables', B, ah(async (_req, res) => res.json({ items: BROADCAST_VARIABLES, hourlyLimit: await hourlyLimit() })));
 
 /** Headline numbers for the last N days (default 30). */
 r.get('/broadcasts/overview', B, ah(async (req, res) => {
@@ -72,8 +112,11 @@ r.get('/broadcasts', B, ah(async (req, res) => {
 /** Live audience estimate while building a broadcast. */
 r.post('/broadcasts/preview', B, ah(async (req, res) => {
   const aud = audienceSchema.parse(req.body.audience ?? req.body);
+  const params = z.array(z.string().max(1000)).max(20).default([]).parse(req.body.templateParams);
   const { recipients, breakdown } = await resolveAudience(aud, req.user!.perms, req.user!.id);
-  res.json({ total: recipients.length, breakdown, sample: recipients.slice(0, 8).map((r) => ({ phone: r.phone, name: r.name, source: r.source, vars: r.vars })) });
+  // Contacts WhatsApp would reject because one of the template variables is empty for them.
+  const missing = params.length ? recipients.filter((x) => emptyVariable(renderFor({ messageType: 'TEMPLATE', content: '', templateParams: params }, x.vars))).length : 0;
+  res.json({ total: recipients.length, breakdown, missing, sample: recipients.slice(0, 8).map((r) => ({ phone: r.phone, name: r.name, source: r.source, vars: r.vars })) });
 }));
 
 r.post('/broadcasts', B, ah(async (req, res) => {
@@ -89,14 +132,17 @@ r.get('/broadcasts/:id', B, ah(async (req, res) => {
   const stats = (await broadcastStats([b.id]))[b.id];
   const sample = await prisma.waBroadcastRecipient.findFirst({ where: { broadcastId: b.id }, orderBy: { createdAt: 'asc' } });
   const quota = ['SENDING', 'SCHEDULED', 'PAUSED'].includes(b.status) ? await hourlyQuota() : null;
-  res.json({ ...b, stats, quota, preview: sample ? renderFor(b, sample.vars as any).content : null });
+  const failures = stats.failed
+    ? (await prisma.waBroadcastRecipient.groupBy({ by: ['errorCode', 'error'], where: { broadcastId: b.id, status: 'FAILED' }, _count: { _all: true }, orderBy: { _count: { id: 'desc' } }, take: 8 })).map((f) => ({ reason: f.error, count: f._count._all, permanent: f.errorCode != null && PERMANENT_CODES.includes(f.errorCode) }))
+    : [];
+  res.json({ ...b, stats, quota, failures, preview: sample ? renderFor(b, sample.vars as any).content : null });
 }));
 
 r.put('/broadcasts/:id', B, ah(async (req, res) => {
   const b = await getBroadcast(req.params.id);
   if (b.status !== 'DRAFT') throw badRequest('Only drafts can be edited. Unschedule the broadcast first.');
   const d = broadcastInput.parse(req.body);
-  const out = await prisma.waBroadcast.update({ where: { id: b.id }, data: { ...d, audience: d.audience as any } });
+  const out = await prisma.waBroadcast.update({ where: { id: b.id }, data: { ...d, audience: d.audience as any, metaMediaId: null, metaMediaAt: null } });
   res.json(out);
 }));
 
@@ -108,38 +154,42 @@ r.delete('/broadcasts/:id', B, ah(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/** Checks the approval status and takes header media / text from the template where the broadcast has none. */
+async function withTemplateDefaults(b: WaBroadcast) {
+  if (b.messageType !== 'TEMPLATE' || !b.templateName) return b;
+  const t = await prisma.waTemplate.findUnique({ where: { name_language: { name: b.templateName, language: b.templateLanguage || 'en' } } });
+  if (!t) return b;
+  if (t.status !== 'APPROVED') throw badRequest(`Template "${t.name}" is ${t.status.toLowerCase()} — it must be approved by WhatsApp before broadcasting.`);
+  if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) && !b.mediaUrl && !t.headerMediaUrl)
+    throw badRequest(`Template "${t.name}" has a ${t.headerType.toLowerCase()} header — add the media before launching.`);
+  const defaults: Record<string, unknown> = {};
+  if (!b.mediaUrl && t.headerMediaUrl) Object.assign(defaults, { mediaUrl: t.headerMediaUrl, mediaType: t.headerType });
+  // API clients may omit the body for template broadcasts — take it from the registry.
+  if (!b.content.trim()) Object.assign(defaults, { content: t.body, templateCategory: b.templateCategory ?? t.category });
+  return b.status === 'DRAFT' && Object.keys(defaults).length ? prisma.waBroadcast.update({ where: { id: b.id }, data: defaults }) : b;
+}
+
 /** Send one test message (with sample personalisation) to a staff phone. */
 r.post('/broadcasts/:id/test', B, ah(async (req, res) => {
-  const b = await getBroadcast(req.params.id);
+  const b = await withTemplateDefaults(await getBroadcast(req.params.id));
   const { phone } = z.object({ phone: z.string().min(7).max(20) }).parse(req.body);
   if (b.messageType === 'TEMPLATE' && !b.templateName) throw badRequest('Choose a template first.');
   const p = normalizePhone(phone);
   const vars = { name: req.user!.name, firstName: req.user!.name.split(' ')[0], phone: p, code: 'TEST-0001', course: 'Sample course', batch: 'Sample batch', owner: req.user!.name, dueAmount: '0.00', dueDate: new Date().toLocaleDateString('en-IN'), academy: 'Nexora Academy' };
-  const { content, params } = renderFor(b, vars);
-  const files = b.messageType === 'TEXT' && b.mediaUrl ? [await loadMedia(b.mediaUrl)] : undefined;
-  const out = await sendWhatsApp({
-    phone: p, name: req.user!.name, content: `[TEST] ${content}`, files,
-    template: b.messageType === 'TEMPLATE' && b.templateName ? { name: b.templateName, language: b.templateLanguage || 'en', category: b.templateCategory || 'MARKETING', params, media: b.mediaUrl ? { type: b.mediaType || 'IMAGE', url: b.mediaUrl } : null } : undefined,
-  });
+  const msg = renderFor(b, vars);
+  const provider = metaReady(await getMetaConfig()) ? 'META' : 'CHATWOOT';
+  if (provider === 'META') await checkMetaBroadcast(b);
+  const { send } = await prepareSender(b, provider);
+  // Templates are sent exactly as approved; only free text can carry the [TEST] mark.
+  const out = await send({ id: '', phone: p, name: req.user!.name, leadId: null, attempts: 0 }, { ...msg, content: provider === 'META' && b.messageType === 'TEMPLATE' ? msg.content : `[TEST] ${msg.content}` });
   await audit(prisma, req, 'WHATSAPP_TEST', 'wa_broadcast', b.id, null, { phone: p });
   res.json({ ok: true, ...out });
 }));
 
 r.post('/broadcasts/:id/launch', B, ah(async (req, res) => {
-  const b = await getBroadcast(req.params.id);
+  const b = await withTemplateDefaults(await getBroadcast(req.params.id));
   const { scheduledAt } = z.object({ scheduledAt: z.coerce.date().optional().nullable() }).parse(req.body ?? {});
-  if (b.messageType === 'TEMPLATE' && b.templateName) {
-    const t = await prisma.waTemplate.findUnique({ where: { name_language: { name: b.templateName, language: b.templateLanguage || 'en' } } });
-    if (t && t.status !== 'APPROVED') throw badRequest(`Template "${t.name}" is ${t.status.toLowerCase()} — it must be approved by WhatsApp before broadcasting.`);
-    if (t && ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) && !b.mediaUrl && !t.headerMediaUrl)
-      throw badRequest(`Template "${t.name}" has a ${t.headerType.toLowerCase()} header — add the media before launching.`);
-    const fill: Record<string, unknown> = {};
-    if (t && !b.mediaUrl && t.headerMediaUrl) Object.assign(fill, { mediaUrl: t.headerMediaUrl, mediaType: t.headerType });
-    // API clients may omit the body for template broadcasts — take it from the registry.
-    if (t && !b.content.trim()) Object.assign(fill, { content: t.body, templateCategory: b.templateCategory ?? t.category });
-    if (Object.keys(fill).length) await prisma.waBroadcast.update({ where: { id: b.id }, data: fill });
-  }
-  const out = await launchBroadcast(req, (await getBroadcast(b.id)), scheduledAt);
+  const out = await launchBroadcast(req, b, scheduledAt);
   await audit(prisma, req, scheduledAt ? 'SCHEDULE' : 'LAUNCH', 'wa_broadcast', b.id, null, { recipients: out.recipients, scheduledAt });
   res.json(out);
 }));
@@ -182,8 +232,8 @@ r.post('/broadcasts/:id/cancel', B, ah(async (req, res) => {
 r.post('/broadcasts/:id/retry-failed', B, ah(async (req, res) => {
   const b = await getBroadcast(req.params.id);
   if (['DRAFT', 'CANCELLED'].includes(b.status)) throw badRequest('Nothing to retry for this broadcast.');
-  const n = await prisma.waBroadcastRecipient.updateMany({ where: { broadcastId: b.id, status: 'FAILED' }, data: { status: 'QUEUED', error: null } });
-  if (!n.count) throw badRequest('There are no failed messages to retry.');
+  const n = await prisma.waBroadcastRecipient.updateMany({ where: { broadcastId: b.id, status: 'FAILED', OR: [{ errorCode: null }, { errorCode: { notIn: PERMANENT_CODES } }] }, data: { status: 'QUEUED', error: null, errorCode: null, wamid: null, messageId: null, sentAt: null, retries: 0, nextAttemptAt: null } });
+  if (!n.count) throw badRequest('There are no failed messages worth retrying: these contacts cannot receive WhatsApp messages from you.');
   await prisma.waBroadcast.update({ where: { id: b.id }, data: { status: 'SENDING', completedAt: null, pausedReason: null } });
   await audit(prisma, req, 'RETRY', 'wa_broadcast', b.id, null, { count: n.count });
   res.json({ requeued: n.count });
@@ -195,7 +245,7 @@ r.post('/broadcasts/:id/duplicate', B, ah(async (req, res) => {
   const copy = await prisma.waBroadcast.create({
     data: {
       code, name: `${b.name} (copy)`.slice(0, 120), description: b.description, audience: b.audience as any, messageType: b.messageType, content: b.content,
-      templateName: b.templateName, templateLanguage: b.templateLanguage, templateCategory: b.templateCategory, templateParams: b.templateParams as any, mediaType: b.mediaType, mediaUrl: b.mediaUrl, ratePerMinute: b.ratePerMinute,
+      templateName: b.templateName, templateLanguage: b.templateLanguage, templateCategory: b.templateCategory, templateParams: b.templateParams as any, headerParam: b.headerParam, buttonParams: (b.buttonParams ?? undefined) as any, mediaType: b.mediaType, mediaUrl: b.mediaUrl, ratePerMinute: b.ratePerMinute,
       createdById: req.user!.id, createdByName: req.user!.name,
     },
   });
@@ -239,6 +289,7 @@ r.get('/broadcasts/:id/export', B, ah(async (req, res) => {
 r.post('/media', can('whatsapp:broadcast', 'settings:manage'), upload.single('file'), verifyUploads, ah(async (req, res) => {
   const f = req.file;
   if (!f) throw badRequest('Choose an image or PDF to upload.');
+  if (f.mimetype === 'image/webp') throw badRequest('WhatsApp needs a JPG or PNG image.');
   const type = f.mimetype === 'application/pdf' ? 'DOCUMENT' : 'IMAGE';
   await atomic(async (tx) => {
     await tx.waMedia.create({ data: { name: f.filename, contentType: f.mimetype, size: f.size, createdById: req.user!.id } });
@@ -281,24 +332,54 @@ r.get('/templates', can('whatsapp:send', 'whatsapp:broadcast'), ah(async (req, r
   res.json({ items });
 }));
 
-/** Pull approved templates that Chatwoot synced from WhatsApp (Meta) for this inbox. */
+/** Pull the templates of the WhatsApp account: directly from Meta, or from the Chatwoot inbox until Meta is connected. */
 r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
-  const list = await inboxTemplates();
+  const c = await getMetaConfig();
+  const direct = metaReady(c);
+  const list = direct ? await metaTemplates(c) : (await inboxTemplates()).map((t) => ({ ...t, supported: true }));
+  const existing = new Map((await prisma.waTemplate.findMany()).map((t) => [`${t.name}|${t.language}`, t]));
   let created = 0;
   let updated = 0;
-  for (const t of list) {
-    const data = { category: t.category, body: t.body, headerType: t.headerType, header: t.header, headerMediaUrl: t.headerMediaUrl, footer: t.footer, buttons: t.buttons ?? undefined, paramCount: t.paramCount, status: t.status, source: 'SYNCED' };
-    const prev = await prisma.waTemplate.findUnique({ where: { name_language: { name: t.name, language: t.language } } });
+  let removed = 0;
+  for (const { supported, ...t } of list) {
+    const key = `${t.name}|${t.language}`;
+    const prev = existing.get(key);
+    existing.delete(key);
+    // Keep a default header that staff uploaded: WhatsApp only returns a temporary link to its review sample.
+    const own = prev?.headerMediaUrl && prev.headerMediaUrl.startsWith(mediaPublicUrl('')) ? prev.headerMediaUrl : t.headerMediaUrl;
+    const data = { ...t, headerMediaUrl: own, buttons: (t.buttons ?? undefined) as any, source: 'SYNCED', ...('paramNames' in t && { paramNames: (t.paramNames ?? undefined) as any }), ...(!supported && { isActive: false }) };
     if (prev) {
       await prisma.waTemplate.update({ where: { id: prev.id }, data });
       updated++;
     } else {
-      await prisma.waTemplate.create({ data: { name: t.name, language: t.language, ...data } });
+      await prisma.waTemplate.create({ data });
       created++;
     }
   }
-  await audit(prisma, req, 'SYNC', 'wa_template', null, null, { found: list.length, created, updated });
-  res.json({ found: list.length, created, updated });
+  // Meta's list is complete: anything we thought was on WhatsApp but is not there would only fail to send.
+  if (direct) for (const t of existing.values()) if (!['DRAFT', 'DELETED'].includes(t.status)) {
+    await prisma.waTemplate.update({ where: { id: t.id }, data: { status: 'DELETED', metaId: null } });
+    removed++;
+  }
+  await audit(prisma, req, 'SYNC', 'wa_template', null, null, { found: list.length, created, updated, removed });
+  res.json({ found: list.length, created, updated, removed });
+}));
+
+/** Send a template to Meta for approval. The result arrives on the webhook (or with the next sync). */
+r.post('/templates/:id/submit', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
+  const t = await prisma.waTemplate.findUnique({ where: { id: req.params.id } });
+  if (!t) throw notFound('Template not found');
+  const c = await getMetaConfig();
+  if (!metaReady(c)) throw badRequest('Connect Meta in Settings → WhatsApp to submit templates from here.');
+  if (['APPROVED', 'PENDING', 'IN_APPEAL'].includes(t.status) && t.metaId) throw badRequest(`This template is already ${t.status === 'APPROVED' ? 'approved' : 'being reviewed'}.`);
+  const academy = (await getSettings()).academy;
+  const sample: Record<string, string> = { name: 'Asha Menon', firstName: 'Asha', phone: '+919800000001', code: 'NXA-2026-00042', course: 'Full Stack Development', batch: 'January batch', owner: 'Priya', dueAmount: '12,500.00', dueDate: '15/01/2027', academy: academy.name };
+  const lib = TEMPLATE_LIBRARY.find((x) => x.key === t.libraryKey);
+  const media = ['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType) && t.headerMediaUrl ? await loadMedia(t.headerMediaUrl).catch((e) => { throw badRequest(`The header media could not be loaded: ${e.message}`); }) : undefined;
+  const { metaId, status, category, header, buttons } = await submitMetaTemplate(c, { ...t, buttons: t.buttons as any }, { examples: (lib?.params ?? []).map((p) => fill(p, sample)), media, phone: academy.phone });
+  const out = await prisma.waTemplate.update({ where: { id: t.id }, data: { metaId, status, category, header, buttons: (buttons ?? undefined) as any, rejectedReason: null } });
+  await audit(prisma, req, 'SUBMIT', 'wa_template', t.id, null, { name: t.name, status });
+  res.json(out);
 }));
 
 const templateInput = z.object({
@@ -309,7 +390,7 @@ const templateInput = z.object({
   headerType: z.enum(['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT']).default('NONE'),
   header: z.string().max(60).optional().nullable(),
   headerMediaUrl: z.string().url().max(1000).optional().nullable().or(z.literal('').transform(() => null)),
-  status: z.enum(['APPROVED', 'PENDING', 'DRAFT', 'REJECTED']).default('APPROVED'),
+  status: z.enum(['APPROVED', 'PENDING', 'DRAFT', 'REJECTED', 'PAUSED', 'DISABLED', 'DELETED']).default('APPROVED'),
   footer: z.string().max(60).optional().nullable(),
   isActive: z.boolean().default(true),
 });

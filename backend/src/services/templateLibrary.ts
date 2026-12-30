@@ -3,8 +3,8 @@
  *
  * Ready-to-submit WhatsApp templates for an academy. Bodies use Meta's {{1}}, {{2}}… placeholders;
  * `params` suggests which broadcast variable fills each one, so importing a template pre-fills the
- * broadcast wizard. Imported templates start as DRAFT until they are approved in WhatsApp Manager —
- * a later "Sync from WhatsApp" flips them to APPROVED when the same name + language is found.
+ * broadcast wizard. Imported templates start as DRAFT. "Submit to WhatsApp" sends them to Meta for approval; the
+ * result arrives on the Meta webhook or with the next "Sync from WhatsApp".
  */
 export interface LibraryTemplate {
   key: string;
@@ -16,7 +16,7 @@ export interface LibraryTemplate {
   header?: string;
   body: string;
   footer?: string;
-  buttons?: { type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER'; text: string }[];
+  buttons?: { type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER'; text: string; /** page of this site a URL button opens */ path?: string }[];
   /** Suggested value for each {{n}} — broadcast variables in {{curly}} form */
   params: string[];
   /** Visual theme for the slide preview */
@@ -45,7 +45,7 @@ export const TEMPLATE_LIBRARY: LibraryTemplate[] = [
   {
     key: 'application_pending', group: 'Admissions', title: 'Complete your application', name: 'nx_application_pending', category: 'UTILITY', headerType: 'NONE',
     body: 'Hi {{1}}, your application for *{{2}}* is almost done! Please upload the pending documents to confirm your seat. Need help? Just reply to this message.',
-    buttons: [{ type: 'URL', text: 'Complete application' }], params: ['{{firstName}}', '{{course}}'], theme: { from: '#f59e0b', to: '#ef4444', emoji: '📝' }, useCase: 'Nudge applicants with incomplete forms or documents.',
+    buttons: [{ type: 'URL', text: 'Complete application', path: '/track' }], params: ['{{firstName}}', '{{course}}'], theme: { from: '#f59e0b', to: '#ef4444', emoji: '📝' }, useCase: 'Nudge applicants with incomplete forms or documents.',
   },
   {
     key: 'admission_confirmed', group: 'Admissions', title: 'Admission confirmed', name: 'nx_admission_confirmed', category: 'UTILITY', headerType: 'IMAGE',
@@ -62,7 +62,7 @@ export const TEMPLATE_LIBRARY: LibraryTemplate[] = [
   {
     key: 'fee_reminder', group: 'Fees', title: 'Fee due reminder', name: 'nx_fee_reminder', category: 'UTILITY', headerType: 'NONE',
     body: 'Dear {{1}}, this is a gentle reminder that a fee of *₹{{2}}* for {{3}} is due on *{{4}}*. Please pay on time to avoid late charges. Ignore if already paid.',
-    buttons: [{ type: 'URL', text: 'Pay now' }], params: ['{{firstName}}', '{{dueAmount}}', '{{course}}', '{{dueDate}}'], theme: { from: '#0ea5e9', to: '#22c55e', emoji: '💳' }, useCase: 'Before the due date for students with an open installment.',
+    buttons: [{ type: 'URL', text: 'Pay now', path: '/student/fees' }], params: ['{{firstName}}', '{{dueAmount}}', '{{course}}', '{{dueDate}}'], theme: { from: '#0ea5e9', to: '#22c55e', emoji: '💳' }, useCase: 'Before the due date for students with an open installment.',
   },
   {
     key: 'fee_overdue', group: 'Fees', title: 'Fee overdue', name: 'nx_fee_overdue', category: 'UTILITY', headerType: 'NONE',
@@ -89,7 +89,7 @@ export const TEMPLATE_LIBRARY: LibraryTemplate[] = [
   {
     key: 'result_published', group: 'Exams & results', title: 'Results published', name: 'nx_result_published', category: 'UTILITY', headerType: 'NONE',
     body: 'Hi {{1}}, results for *{{2}}* are out! 📊 Log in to the student portal with ID {{3}} to view your scorecard.',
-    buttons: [{ type: 'URL', text: 'View result' }], params: ['{{firstName}}', '{{course}}', '{{code}}'], theme: { from: '#8b5cf6', to: '#ec4899', emoji: '📊' }, useCase: 'Result announcement for a batch.',
+    buttons: [{ type: 'URL', text: 'View result', path: '/student/results' }], params: ['{{firstName}}', '{{course}}', '{{code}}'], theme: { from: '#8b5cf6', to: '#ec4899', emoji: '📊' }, useCase: 'Result announcement for a batch.',
   },
   {
     key: 'certificate_ready', group: 'Exams & results', title: 'Certificate ready', name: 'nx_certificate_ready', category: 'UTILITY', headerType: 'IMAGE',
@@ -144,7 +144,7 @@ export const TEMPLATE_LIBRARY: LibraryTemplate[] = [
   // ── Engagement ──
   {
     key: 'festival_greeting', group: 'Engagement', title: 'Festival greeting', name: 'nx_festival_greeting', category: 'MARKETING', headerType: 'IMAGE',
-    body: 'Dear {{1}}, wishing you and your family a very happy {{2}}! ✨ — Team {{3}}',
+    body: 'Dear {{1}}, Team {{3}} wishes you and your family a very happy {{2}}! ✨',
     params: ['{{firstName}}', 'festival', '{{academy}}'], theme: { from: '#f43f5e', to: '#f59e0b', emoji: '✨' }, useCase: 'Seasonal greetings to keep the brand top of mind.',
   },
   {
