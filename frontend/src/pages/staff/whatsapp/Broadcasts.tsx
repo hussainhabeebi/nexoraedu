@@ -265,13 +265,17 @@ function MyTemplates() {
   const [edit, setEdit] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
   const sync = useMut(() => api('/whatsapp/templates/sync', { body: {} }), { success: (r: any) => `Found ${r.found} template(s) on WhatsApp · ${r.created} new, ${r.updated} updated${r.removed ? `, ${r.removed} no longer on WhatsApp` : ''}`, invalidate: ['/whatsapp/templates'] });
-  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, status: undefined, account: undefined, source: undefined, buttons: undefined, libraryKey: undefined, metaId: undefined, paramNames: undefined, quality: undefined, rejectedReason: undefined } }), { success: 'Template saved', invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
+  const save = useMut((t: any) => api(t.id ? `/whatsapp/templates/${t.id}` : '/whatsapp/templates', { method: t.id ? 'PUT' : 'POST', body: { ...t, id: undefined, createdAt: undefined, updatedAt: undefined, paramCount: undefined, status: undefined, account: undefined, source: undefined, buttons: undefined, libraryKey: undefined, metaId: undefined, paramNames: undefined, quality: undefined, rejectedReason: undefined } }), { invalidate: ['/whatsapp/templates'], onSuccess: () => setEdit(null) });
   const del = useMut((id: string) => api(`/whatsapp/templates/${id}`, { method: 'DELETE' }), { success: 'Template removed', invalidate: ['/whatsapp/templates'] });
   const submit = useMut((id: string) => api(`/whatsapp/templates/${id}/submit`, { body: {} }), { success: (t: any) => (t.status === 'APPROVED' ? 'Approved by WhatsApp' : 'Sent to WhatsApp for approval'), invalidate: ['/whatsapp/templates'] });
   const manage = can('whatsapp:broadcast') || can('settings:manage');
   const have = new Set(list.data?.items.map((t) => `${t.name}|${t.language}`));
   const previous = (list.data?.previous ?? []).filter((t) => !have.has(`${t.name}|${t.language}`));
   const direct = useGet<any>('/whatsapp/meta/status', { enabled: can('whatsapp:broadcast') }).data?.provider === 'META';
+
+  const submittable = (t: any) => !!t && (direct || t.source !== 'SYNCED') && (!t.metaId || t.status === 'REJECTED' || t.status === 'PAUSED') && t.status !== 'DISABLED';
+  /** Send to Meta for approval; while Meta is not connected, explain how to get there. */
+  const send = (t: any) => (direct ? submit.mutate(t.id) : setGuide(t));
 
   return (
     <div>
@@ -294,7 +298,7 @@ function MyTemplates() {
           {
             key: 'a', header: '', cell: (t: any) => manage && (
               <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                {(direct || t.source !== 'SYNCED') && (!t.metaId || t.status === 'REJECTED' || t.status === 'PAUSED') && t.status !== 'DISABLED' && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={submit.isPending} onClick={() => (direct ? submit.mutate(t.id) : setGuide(t))}>{submit.isPending && submit.variables === t.id ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} {t.metaId ? 'Submit again' : 'Submit to WhatsApp'}</button>}
+                {submittable(t) && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={submit.isPending} onClick={() => send(t)}>{submit.isPending && submit.variables === t.id ? <Spinner className="h-4 w-4" /> : <Upload className="h-4 w-4" />} {t.metaId ? 'Submit again' : 'Submit to WhatsApp'}</button>}
                 <button className="btn-ghost btn-sm" onClick={() => setEdit({ ...t, header: t.header ?? '', footer: t.footer ?? '', headerMediaUrl: t.headerMediaUrl ?? '' })}>Edit</button>
                 <button className="btn-ghost btn-sm text-rose-600" onClick={() => confirm(`Remove "${t.name}" from Nexora? (It stays in WhatsApp.)`) && del.mutate(t.id)}><Trash2 className="h-4 w-4" /></button>
               </div>
@@ -323,7 +327,7 @@ function MyTemplates() {
       <Modal open={!!guide} onClose={() => setGuide(null)} title="Get this template approved" size="lg" footer={<button className="btn-secondary" onClick={() => setGuide(null)}>Close</button>}>
         {guide && (
           <div className="space-y-4 text-sm text-slate-700">
-            <p>Nexora cannot submit templates yet, because Meta is not connected. There are two ways to continue:</p>
+            <p>The template is saved as a draft. It was <b>not</b> sent to Meta, because Meta is not connected to Nexora yet. There are two ways to continue:</p>
             <div className="rounded-lg border border-slate-200 p-4">
               <p className="font-semibold text-slate-900">Connect Meta once, then submit from here</p>
               <p className="mt-1">{can('settings:manage') ? <>Fill in the Meta form in <Link className="link" to="/staff/settings/whatsapp">Settings → WhatsApp</Link>.</> : 'Ask an administrator to fill in the Meta form in Settings → WhatsApp.'} The “Submit to WhatsApp” button then sends the template to Meta.</p>
@@ -345,11 +349,12 @@ function MyTemplates() {
       <Modal open={!!preview} onClose={() => setPreview(null)} title={<span className="font-mono">{preview?.name}</span>} size="sm">
         {preview && <PhonePreview m={{ headerType: preview.headerType, header: preview.header, mediaUrl: preview.headerMediaUrl, body: preview.body, footer: preview.footer, buttons: preview.buttons }} />}
       </Modal>
-      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit template' : 'Add template'} size="xl" footer={<><button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button><button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate(edit)}>Save</button></>}>
+      <Modal open={!!edit} onClose={() => setEdit(null)} title={edit?.id ? 'Edit template' : 'Add template'} size="xl" footer={<><button className="btn-secondary" onClick={() => setEdit(null)}>Cancel</button><button className={submittable(edit) ? 'btn-secondary' : 'btn-primary'} disabled={save.isPending || submit.isPending} onClick={() => save.mutate(edit, { onSuccess: () => toast.success('Template saved') })}>{submittable(edit) ? 'Save draft' : 'Save'}</button>
+        {submittable(edit) && <button className="btn-primary" disabled={save.isPending || submit.isPending} onClick={() => save.mutate(edit, { onSuccess: send })}><Upload className="h-4 w-4" /> Submit to WhatsApp</button>}</>}>
         {edit && (
           <div className="grid gap-6 md:grid-cols-[1fr_280px]">
             <div className="space-y-4">
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? 'Saving keeps a draft. Then choose “Submit to WhatsApp” in the list. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'Saving keeps a draft in Nexora only. Create the same template in WhatsApp Manager, and after Meta approves it choose “Sync from WhatsApp”.'}</p>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? '“Submit to WhatsApp” sends this to Meta for approval. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'Meta is not connected yet, so this is saved as a draft and you will see how to get it approved.'}</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input label="Template name" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} className="sm:col-span-2" />
                 <Select label="Language" required value={edit.language} disabled={!!edit.metaId || edit.source === 'SYNCED'} onChange={(e) => setEdit({ ...edit, language: e.target.value })} options={languageOptions(edit.language)} hint={edit.metaId || edit.source === 'SYNCED' ? 'Set on WhatsApp. Add a new template for another language.' : 'WhatsApp treats each language as a separate template.'} />
