@@ -316,11 +316,11 @@ r.get('/templates/library', can('whatsapp:send', 'whatsapp:broadcast'), ah(async
   });
 }));
 
-/** Copy a library template into the registry, optionally translated (as DRAFT until WhatsApp approves it, unless told otherwise). */
+/** Copy a library template into the registry, optionally translated (as a draft: only WhatsApp approves templates). */
 r.post('/templates/library/:key/import', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const t = TEMPLATE_LIBRARY.find((x) => x.key === req.params.key);
   if (!t) throw notFound('Library template not found');
-  const d = z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(200).optional(), language: languageCode.default('en'), status: z.enum(['DRAFT', 'PENDING', 'APPROVED']).default('DRAFT'), body: z.string().trim().min(1).max(1024).optional(), footer: z.string().max(60).optional() }).parse(req.body ?? {});
+  const d = z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(200).optional(), language: languageCode.default('en'), body: z.string().trim().min(1).max(1024).optional(), footer: z.string().max(60).optional() }).parse(req.body ?? {});
   const vars = (s: string) => [...new Set([...s.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b).join();
   if (d.body && vars(d.body) !== vars(t.body)) throw badRequest(`Keep the same variables as the original text (${libraryParamCount(t.body)}): {{1}}, {{2}}…`);
   const name = d.name || t.name;
@@ -332,7 +332,7 @@ r.post('/templates/library/:key/import', can('whatsapp:broadcast', 'settings:man
   const prev = await prisma.waTemplate.findUnique({ where: { account_name_language: { account, name, language: d.language } } });
   const out = prev
     ? await prisma.waTemplate.update({ where: { id: prev.id }, data: { ...data, source: prev.source === 'SYNCED' ? 'SYNCED' : 'LIBRARY' } })
-    : await prisma.waTemplate.create({ data: { ...data, account, name, language: d.language, status: d.status } });
+    : await prisma.waTemplate.create({ data: { ...data, account, name, language: d.language, status: 'DRAFT' } });
   await audit(prisma, req, 'IMPORT', 'wa_template', out.id, null, { key: t.key, name });
   res.status(prev ? 200 : 201).json(out);
 }));
@@ -425,6 +425,7 @@ r.post('/templates/:id/submit', can('whatsapp:broadcast', 'settings:manage'), ah
   res.json(out);
 }));
 
+/** No status here: whether a template is approved comes from WhatsApp (sync, submit, webhook), never from a form. */
 const templateInput = z.object({
   name: z.string().min(1).max(200).regex(/^[a-z0-9_]+$/, 'WhatsApp template names use lowercase letters, numbers and _'),
   language: languageCode.default('en'),
@@ -433,7 +434,6 @@ const templateInput = z.object({
   headerType: z.enum(['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT']).default('NONE'),
   header: z.string().max(60).optional().nullable(),
   headerMediaUrl: z.string().url().max(1000).optional().nullable().or(z.literal('').transform(() => null)),
-  status: z.enum(['APPROVED', 'PENDING', 'DRAFT', 'REJECTED', 'PAUSED', 'DISABLED', 'DELETED']).default('APPROVED'),
   footer: z.string().max(60).optional().nullable(),
   isActive: z.boolean().default(true),
 });
@@ -444,7 +444,7 @@ const paramCount = (body: string) => {
 
 r.post('/templates', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const d = templateInput.parse(req.body);
-  const t = await prisma.waTemplate.create({ data: { ...d, account: await templateAccount(), paramCount: paramCount(d.body), source: 'MANUAL' } });
+  const t = await prisma.waTemplate.create({ data: { ...d, account: await templateAccount(), paramCount: paramCount(d.body), status: 'DRAFT', source: 'MANUAL' } });
   await audit(prisma, req, 'CREATE', 'wa_template', t.id, null, { name: t.name });
   res.status(201).json(t);
 }));

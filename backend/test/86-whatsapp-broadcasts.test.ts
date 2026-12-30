@@ -80,6 +80,16 @@ describe('template library & registry', () => {
     expect(imp.status).toBe(201);
     expect(imp.body).toMatchObject({ name: 'nx_admission_open', status: 'DRAFT', headerType: 'IMAGE', paramCount: 3, source: 'LIBRARY' });
   });
+  it('never lets staff mark a template as approved: only WhatsApp does', async () => {
+    const t = await request(app).post('/api/v1/whatsapp/templates').set(as(admin)).send({ name: 'nx_by_hand', body: 'Hello there', status: 'APPROVED' });
+    expect(t.status).toBe(201);
+    expect(t.body.status).toBe('DRAFT');
+    const p = await request(app).put(`/api/v1/whatsapp/templates/${t.body.id}`).set(as(admin)).send({ name: 'nx_by_hand', body: 'Hello again', status: 'APPROVED' });
+    expect(p.body).toMatchObject({ status: 'DRAFT', body: 'Hello again' });
+    const imp = await request(app).post('/api/v1/whatsapp/templates/library/fee_overdue/import').set(as(admin)).send({ status: 'APPROVED' });
+    expect(imp.body.status).toBe('DRAFT');
+    expect((await request(app).get('/api/v1/whatsapp/templates').set(as(admin))).body.items.map((x: any) => x.name)).not.toContain('nx_by_hand');
+  });
   it('syncs approved templates (with image header) from the WhatsApp inbox', async () => {
     const r = await request(app).post('/api/v1/whatsapp/templates/sync').set(as(admin));
     expect(r.status, JSON.stringify(r.body)).toBe(200);

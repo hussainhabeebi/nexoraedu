@@ -1387,7 +1387,7 @@ model WaTemplate {
   /// Library key when imported from the built-in education template library
   libraryKey     String?
   paramCount     Int      @default(0)
-  /// APPROVED (usable), PENDING (submitted to Meta), DRAFT, REJECTED
+  /// Set by WhatsApp only (sync, submit or webhook): APPROVED (usable), PENDING, REJECTED…; DRAFT until submitted
   status         String   @default("APPROVED")
   metaId         String?
   /// Named-parameter templates: { body: ["first_name", …], header?: "…" } (stored body uses {{1}}, {{2}}…)
