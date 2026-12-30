@@ -30,6 +30,8 @@ export interface MetaConfig {
   graphVersion: string;
   /** Messages per rolling hour across all broadcasts (Meta's own daily limit applies as well). */
   hourlyLimit: number;
+  /** Submit and sync templates with the WhatsApp connection stored in Chatwoot (see services/waTemplates.ts). */
+  templatesViaChatwoot: boolean;
 }
 
 const dec = (v?: string) => {
@@ -53,6 +55,7 @@ export async function getMetaConfig(): Promise<MetaConfig> {
     verifyToken: dec(v.verifyTokenEnc),
     graphVersion: v.graphVersion || DEFAULT_GRAPH_VERSION,
     hourlyLimit: v.hourlyLimit ?? DEFAULT_HOURLY_LIMIT,
+    templatesViaChatwoot: v.templatesViaChatwoot ?? false,
   };
 }
 
@@ -75,7 +78,7 @@ export const metaWebhookUrl = () => `${config.apiBaseUrl.replace(/\/$/, '')}/api
 export async function publicMetaConfig() {
   const c = await getMetaConfig();
   return {
-    enabled: c.enabled, ready: metaReady(c), phoneNumberId: c.phoneNumberId, wabaId: c.wabaId, appId: c.appId, graphVersion: c.graphVersion, hourlyLimit: c.hourlyLimit,
+    enabled: c.enabled, ready: metaReady(c), phoneNumberId: c.phoneNumberId, wabaId: c.wabaId, appId: c.appId, graphVersion: c.graphVersion, hourlyLimit: c.hourlyLimit, templatesViaChatwoot: c.templatesViaChatwoot,
     hasToken: Boolean(c.accessToken), tokenHint: c.accessToken ? `••••${c.accessToken.slice(-4)}` : null, hasAppSecret: Boolean(c.appSecret), hasVerifyToken: Boolean(c.verifyToken),
     webhookUrl: metaWebhookUrl(),
   };
@@ -266,7 +269,7 @@ export async function uploadMetaMedia(c: MetaConfig, type: string, f: WaFile): P
 
 export interface MetaHealth { name: string | null; phone: string | null; quality: string | null; dailyLimit: string | null }
 
-async function readNumber(c: MetaConfig): Promise<MetaHealth> {
+export async function readNumber(c: MetaConfig): Promise<MetaHealth> {
   const n = await graph(c, 'GET', c.phoneNumberId, { query: { fields: 'display_phone_number,verified_name,quality_rating' } });
   // Asked separately: tokens without business access cannot read the limit, which must not fail the check.
   const lim = await graph(c, 'GET', c.phoneNumberId, { query: { fields: 'whatsapp_business_manager_messaging_limit' } }).catch(() => null);
@@ -389,9 +392,11 @@ export async function submitMetaTemplate(
     components.push({ type: 'HEADER', format: 'TEXT', text: header, ...(/\{\{/.test(header) && { example: { header_text: ['Example'] } }) });
   } else if (['IMAGE', 'VIDEO', 'DOCUMENT'].includes(t.headerType)) {
     if (!o.media) throw badRequest(`Add a default ${t.headerType.toLowerCase()} to this template first: WhatsApp reviews it together with the text.`);
-    if (!c.appId) throw badRequest('Add the Meta app ID in Settings → WhatsApp to submit templates with media.');
+    // A connection read from Chatwoot has no app ID: ask Meta which app the token belongs to.
+    const appId = c.appId || String((await graph(c, 'GET', 'app', { query: { fields: 'id' } }).catch(() => null))?.id ?? '');
+    if (!appId) throw badRequest('Add the Meta app ID in Settings → WhatsApp to submit templates with media.');
     checkMedia(t.headerType, o.media);
-    const session = await graph(c, 'POST', `${c.appId}/uploads`, { query: { file_name: o.media.originalname, file_length: String(o.media.buffer.length), file_type: o.media.mimetype } });
+    const session = await graph(c, 'POST', `${appId}/uploads`, { query: { file_name: o.media.originalname, file_length: String(o.media.buffer.length), file_type: o.media.mimetype } });
     const up = await graph(c, 'POST', String(session.id), { headers: { Authorization: `OAuth ${c.accessToken}`, file_offset: '0' }, body: new Uint8Array(o.media.buffer) });
     components.push({ type: 'HEADER', format: t.headerType, example: { header_handle: [up.h] } });
   }

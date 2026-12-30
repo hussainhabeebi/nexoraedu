@@ -359,3 +359,46 @@ describe('receipts and replies', () => {
     expect((await rcpt(second.id, ph(90))).repliedAt).toBeNull();
   });
 });
+
+describe('templates with the connection stored in Chatwoot', () => {
+  const TOKEN = 'EAA-chatwoot-token-9876';
+  let provider: any = {};
+  const inbox = (c: Call) => (c.host === 'chat.example.com' && c.path.endsWith('/inboxes/3') ? json(200, { id: 3, name: 'WA', phone_number: '+919800000000', message_templates: [], ...(provider && { provider_config: provider }) }) : null);
+  beforeAll(async () => { await prisma.setting.deleteMany({ where: { key: 'integration.meta' } }); });
+
+  it('explains when Chatwoot does not share it, and changes nothing', async () => {
+    provider = null;
+    extra = inbox;
+    const r = await api('post', '/meta/detect');
+    expect(r.status).toBe(400);
+    expect(r.body.error.message).toMatch(/administrator/);
+    expect((await api('get', '/meta/status')).body).toMatchObject({ provider: 'CHATWOOT', canSubmit: false });
+  });
+  it('is not switched on when Meta refuses the token', async () => {
+    provider = { api_key: TOKEN, phone_number_id: '555', business_account_id: '777' };
+    extra = (c) => inbox(c) ?? (c.host === 'graph.facebook.com' ? json(401, { error: { message: 'expired', code: 190 } }) : null);
+    expect((await api('post', '/meta/detect')).status).toBe(502);
+    expect((await api('get', '/meta/status')).body.canSubmit).toBe(false);
+  });
+  it('submits and syncs templates with it, while broadcasts stay on Chatwoot; the token is never stored or returned', async () => {
+    extra = inbox;
+    const r = await api('post', '/meta/detect');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, number: { phone: '+91 98000 00000' }, templates: 3 });
+    expect((await api('get', '/meta/status')).body).toMatchObject({ provider: 'CHATWOOT', canSubmit: true });
+    const t = await api('post', '/templates', { name: 'md_via_cw', body: 'Hello there' });
+    calls = [];
+    const sub = await api('post', `/templates/${t.body.id}/submit`);
+    expect(sub.body, JSON.stringify(sub.body)).toMatchObject({ status: 'PENDING', metaId: 'NEW1' });
+    expect(calls.find((c) => c.path.endsWith('/777/message_templates'))).toMatchObject({ method: 'POST', auth: `Bearer ${TOKEN}` });
+    expect((await api('post', '/templates/sync')).body).toMatchObject({ found: 3 });
+    const { id, l } = await launch({ audience: people(95) });
+    expect(l.status, JSON.stringify(l.body)).toBe(200);
+    expect((await state(id)).provider).toBe('CHATWOOT');
+    await api('post', `/broadcasts/${id}/cancel`);
+    const seen = JSON.stringify([r.body, (await api('get', '/meta/config')).body, await prisma.setting.findMany(), await prisma.auditLog.findMany({ where: { entityId: 'meta' } }), await prisma.integrationLog.findMany({ where: { name: 'meta' } })]);
+    expect(seen).not.toContain(TOKEN);
+    expect((await api('post', '/meta/detect', { enabled: false })).status).toBe(200);
+    expect((await api('post', `/templates/${t.body.id}/submit`)).status).toBe(400);
+  });
+});

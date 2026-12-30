@@ -16,6 +16,7 @@ export default function MetaSettings() {
   const save = useMut(() => api('/whatsapp/meta/config', { method: 'PUT', body: { ...f, hourlyLimit: Number(f.hourlyLimit) } }), { success: 'Meta settings saved', invalidate: ['/whatsapp'] });
   const test = useMut<void, any>(() => api('/whatsapp/meta/test', { body: {} }));
   const subscribe = useMut<void, any>(() => api('/whatsapp/meta/subscribe', { body: {} }), { success: 'Delivery reports are connected', onSuccess: () => test.mutate(undefined) });
+  const detect = useMut<boolean, any>((enabled) => api('/whatsapp/meta/detect', { body: { enabled } }), { invalidate: ['/whatsapp/meta'] });
   if (isLoading || !f) return <PageLoader />;
   const text = (k: string) => ({ value: f[k], onChange: (e: any) => setF({ ...f, [k]: e.target.value }) });
   const secret = (k: string, saved: boolean, hint?: string) => ({ ...text(k), type: 'password', autoComplete: 'off', placeholder: saved ? `Saved${hint ? ` (${hint})` : ''} — leave blank to keep` : '' });
@@ -23,6 +24,18 @@ export default function MetaSettings() {
   const n = test.data?.number;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
+      {!data.ready && (
+        <Card title="Templates: use the connection in Chatwoot" className="lg:col-span-3">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+            <Badge status={data.templatesViaChatwoot ? 'ACTIVE' : 'PENDING'}>{data.templatesViaChatwoot ? 'Connected' : 'Not connected'}</Badge>
+            <p className="min-w-0 flex-1 basis-72">Submit and sync templates with the WhatsApp connection already saved in Chatwoot, without filling in the form below. Broadcasts keep going through Chatwoot. The access token is read when needed and never stored or shown here.</p>
+            <button className="btn-secondary" disabled={detect.isPending} onClick={() => detect.mutate(true)}>{detect.isPending && <Spinner className="h-4 w-4" />} {data.templatesViaChatwoot ? 'Check again' : 'Detect from Chatwoot'}</button>
+            {data.templatesViaChatwoot && <button className="btn-ghost" disabled={detect.isPending} onClick={() => detect.mutate(false)}>Disconnect</button>}
+          </div>
+          {detect.data?.number && data.templatesViaChatwoot && <p className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 className="h-4 w-4 shrink-0" /> Connected to {detect.data.number.name} ({detect.data.number.phone}) · {detect.data.templates} template(s) on WhatsApp</p>}
+          {detect.error && <p className="mt-3 flex items-center gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-800"><XCircle className="h-4 w-4 shrink-0" /> {detect.error.message}</p>}
+        </Card>
+      )}
       <Card title="Broadcasts: direct sending through Meta" className="lg:col-span-2">
         <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-slate-600">
           <Badge status={data.ready ? 'ACTIVE' : 'PENDING'}>{data.ready ? 'Broadcasts go directly through Meta' : 'Not connected: broadcasts go through Chatwoot'}</Badge>
