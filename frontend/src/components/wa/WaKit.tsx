@@ -28,8 +28,9 @@ export function WaText({ text, className }: { text?: string | null; className?: 
 
 /** Replace {{1}}… with params (or highlighted placeholders) and {{vars}} with sample values. */
 export function fillPreview(body: string, params: string[] = [], vars: Record<string, string> = {}) {
-  const sub = (s: string) => s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (m, k) => (vars[k] !== undefined && vars[k] !== '' ? vars[k] : m));
-  return body.replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => (params[Number(n) - 1] ? sub(params[Number(n) - 1]) : m)).replace(/\{\{\s*([a-zA-Z][\w.]*)\s*\}\}/g, (m) => sub(m));
+  // {{variable}} or {{variable|text used when it is empty}}
+  const sub = (s: string) => s.replace(/\{\{\s*(\w+)\s*(?:\|([^{}]*))?\}\}/g, (m, k, fallback) => vars[k] || fallback?.trim() || m);
+  return body.replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => (params[Number(n) - 1] ? sub(params[Number(n) - 1]) : m)).replace(/\{\{\s*[a-zA-Z]\w*\s*(?:\|[^{}]*)?\}\}/g, (m) => sub(m));
 }
 
 export const SAMPLE_VARS: Record<string, string> = {
@@ -125,6 +126,17 @@ export const PhonePreview = ({ m, theme, className }: { m: PreviewMessage; theme
 export interface BStats {
   total: number; sent: number; delivered: number; read: number; replied: number; failed: number; skipped: number; pending: number;
 }
+/** Languages offered for templates (WhatsApp's codes). English, English (US) and English (UK) are different languages to WhatsApp. */
+export const WA_LANGUAGES: [string, string][] = [
+  ['en', 'English'], ['en_US', 'English (US)'], ['en_GB', 'English (UK)'], ['ml', 'Malayalam'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'],
+  ['mr', 'Marathi'], ['gu', 'Gujarati'], ['bn', 'Bengali'], ['pa', 'Punjabi'], ['ur', 'Urdu'], ['ar', 'Arabic'],
+];
+export const languageLabel = (code: string) => WA_LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
+/** Options for a language select; keeps a language that is already set but not in the list. */
+export const languageOptions = (current?: string, exclude: string[] = []) =>
+  [...WA_LANGUAGES.map(([c]) => c), ...(current && !WA_LANGUAGES.some(([c]) => c === current) ? [current] : [])]
+    .filter((c) => !exclude.includes(c)).map((c) => ({ value: c, label: languageLabel(c) === c ? c : `${languageLabel(c)} (${c})` }));
+
 export const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
 
 /** Segmented bar: read ▸ delivered ▸ sent ▸ failed ▸ skipped ▸ pending — the whole audience in one glance. */
@@ -160,8 +172,13 @@ export function StatusBar({ s, height = 'h-2.5', legend = false, className }: { 
 }
 
 export const progressOf = (s?: BStats | null) => (s && s.total ? Math.round(((s.total - s.pending) / s.total) * 100) : 0);
-/** At most this many broadcast messages go out per hour (all campaigns together); the rest is sent automatically later. */
-export const HOURLY_LIMIT = 250;
+/** Default for the hourly cap (all campaigns together) until the API has answered; the rest is sent automatically later. */
+const HOURLY_LIMIT = 250;
+export function useHourlyLimit() {
+  return useGet<{ hourlyLimit: number }>('/whatsapp/broadcasts/variables', { retry: false }).data?.hourlyLimit ?? HOURLY_LIMIT;
+}
+/** TIER_1K → "up to 1K people a day" */
+export const dailyLimitLabel = (t: string) => (/UNLIMITED/.test(t) ? 'no daily limit' : `up to ${t.replace('TIER_', '')} people a day`);
 
 /** Minutes to send n messages at `rate`/min under the hourly cap (assuming the hour starts empty). */
 export function sendMinutes(n: number, rate: number, hourly = HOURLY_LIMIT) {
@@ -171,13 +188,14 @@ export function sendMinutes(n: number, rate: number, hourly = HOURLY_LIMIT) {
 }
 export const fmtMinutes = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
 
-export function eta(s: BStats | undefined, rate: number) {
+export function eta(s: BStats | undefined, rate: number, hourly = HOURLY_LIMIT) {
   if (!s?.pending) return null;
-  return `~${fmtMinutes(sendMinutes(s.pending, rate))} left`;
+  return `~${fmtMinutes(sendMinutes(s.pending, rate, hourly))} left`;
 }
 
 /** Live strip of broadcasts that are sending, paused or scheduled. Polls every 5 s while anything is active. */
 export function ActiveBroadcasts({ compact = false }: { compact?: boolean }) {
+  const hourly = useHourlyLimit();
   const q = useGet<{ items: any[] }>('/whatsapp/broadcasts?pageSize=50', { refetchInterval: (query: any) => (query.state.data?.items?.some((b: any) => ['SENDING', 'SCHEDULED', 'PAUSED'].includes(b.status)) ? 5000 : 30_000), retry: false });
   const live = (q.data?.items ?? []).filter((b) => ['SENDING', 'PAUSED', 'SCHEDULED'].includes(b.status));
   if (!live.length) return null;
@@ -215,7 +233,7 @@ export function ActiveBroadcasts({ compact = false }: { compact?: boolean }) {
               <>
                 <span><b className="text-slate-800">{num(b.stats.total - b.stats.pending)}</b> / {num(b.stats.total)} processed</span>
                 <span className="font-semibold text-slate-800">{progressOf(b.stats)}%</span>
-                <span className={b.status === 'PAUSED' ? 'font-medium text-amber-700' : ''}>{b.status === 'PAUSED' ? 'Paused' : eta(b.stats, b.ratePerMinute)}</span>
+                <span className={b.status === 'PAUSED' ? 'font-medium text-amber-700' : ''}>{b.status === 'PAUSED' ? 'Paused' : eta(b.stats, b.ratePerMinute, hourly)}</span>
               </>
             )}
           </div>
@@ -311,7 +329,7 @@ export function MediaField({ type, value, onChange, label = 'Media', hint }: { t
     fd.append('file', f);
     return api('/whatsapp/media', { body: fd });
   }, { success: 'Media uploaded', onSuccess: (r: any) => onChange(r.url) });
-  const accept = type === 'IMAGE' ? 'image/jpeg,image/png,image/webp' : type === 'DOCUMENT' ? 'application/pdf' : '';
+  const accept = type === 'IMAGE' ? 'image/jpeg,image/png' : type === 'DOCUMENT' ? 'application/pdf' : '';
   return (
     <div>
       <label className="label">{label} <span className="font-normal text-slate-500">({type.toLowerCase()})</span></label>
@@ -325,7 +343,7 @@ export function MediaField({ type, value, onChange, label = 'Media', hint }: { t
         )}
       </div>
       {type === 'IMAGE' && value && <img src={value} alt="" className="mt-2 h-24 rounded-lg border border-slate-200 object-cover" />}
-      <p className="mt-1 text-xs text-slate-500">{hint ?? ''} {type === 'VIDEO' ? 'Paste a public MP4 link (max 16 MB).' : 'JPG/PNG/WEBP or PDF. The link must be publicly reachable by WhatsApp.'}</p>
+      <p className="mt-1 text-xs text-slate-500">{hint ?? ''} {type === 'VIDEO' ? 'Paste a public MP4 link (max 16 MB).' : 'JPG, PNG or PDF. The link must be publicly reachable by WhatsApp.'}</p>
     </div>
   );
 }

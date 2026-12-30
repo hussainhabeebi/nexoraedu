@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { confirmDelete, useDelete, useGet, useMut } from '@/lib/hooks';
 import { label } from '@/lib/format';
 import ChatbotSettings from './ChatbotSettings';
+import MetaSettings from '@/components/wa/MetaSettings';
 import { Badge, Card, Input, Modal, PageHeader, PageLoader, Select, Spinner, Tabs, Textarea } from '@/components/ui';
 
 type Tab = 'general' | 'email' | 'whatsapp' | 'chatbot' | 'masters' | 'departments' | 'workflows' | 'templates';
@@ -42,7 +43,7 @@ function WhatsAppSettings() {
   const hook = `${data.webhookUrl.split('?')[0]}?token=${f.webhookSecret || '<your-webhook-secret>'}`;
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Card title="Chatwoot connection" className="lg:col-span-2">
+      <Card title="Inbox: Chatwoot connection" className="lg:col-span-2">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="rounded text-brand-600" checked={f.enabled} onChange={(e) => setF({ ...f, enabled: e.target.checked })} /> Enable WhatsApp messaging via Chatwoot</label>
           <Input className="sm:col-span-2" label="Chatwoot URL" required value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} hint="Default: https://app.aiingo.com" />
@@ -228,7 +229,7 @@ export default function Settings() {
   const tabs = [
     { key: 'general' as Tab, label: 'General', show: can('settings:manage', 'masters:manage') },
     { key: 'email' as Tab, label: 'Email', show: can('settings:manage') },
-    { key: 'whatsapp' as Tab, label: 'WhatsApp (Chatwoot)', show: can('settings:manage') },
+    { key: 'whatsapp' as Tab, label: 'WhatsApp', show: can('settings:manage') },
     { key: 'chatbot' as Tab, label: 'WhatsApp AI Chatbot', show: can('chatbot:manage') },
     { key: 'masters' as Tab, label: 'Master data', show: can('masters:manage') },
     { key: 'departments' as Tab, label: 'Departments', show: can('masters:manage') },
@@ -241,7 +242,7 @@ export default function Settings() {
       <Tabs value={tab} onChange={(k) => nav(`/staff/settings/${k}`)} tabs={tabs} />
       {tab === 'general' && <General />}
       {tab === 'email' && <EmailSettings />}
-      {tab === 'whatsapp' && <WhatsAppSettings />}
+      {tab === 'whatsapp' && <div className="space-y-6"><MetaSettings /><WhatsAppSettings /></div>}
       {tab === 'chatbot' && <ChatbotSettings />}
       {tab === 'masters' && <Masters />}
       {tab === 'departments' && <Departments />}

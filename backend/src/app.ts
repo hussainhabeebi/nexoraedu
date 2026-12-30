@@ -74,7 +74,8 @@ export function createApp() {
   if (config.appEnv !== 'test') app.use(morgan(LOG_FORMAT));
 
   // API-06 rate limiting per IP (auth endpoints have stricter limits)
-  app.use('/api/', rateLimit({ windowMs: 60_000, limit: Number(process.env.API_RATE_LIMIT || 600), standardHeaders: true, legacyHeaders: false, store: new InstanceMemoryStore(), message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please slow down.' } } }));
+  app.use('/api/', rateLimit({ windowMs: 60_000, // Meta sends every delivery receipt of a broadcast from a few addresses (the webhook itself checks a signature).
+    limit: (req) => Number(process.env.API_RATE_LIMIT || 600) * (req.path === '/v1/webhooks/meta' ? 20 : 1), standardHeaders: true, legacyHeaders: false, store: new InstanceMemoryStore(), message: { error: { code: 'RATE_LIMIT', message: 'Too many requests. Please slow down.' } } }));
 
   app.get('/health', ah(async (_req, res) => {
     await prisma.$queryRaw`SELECT 1`;

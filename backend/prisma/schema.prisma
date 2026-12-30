@@ -1281,7 +1281,7 @@ enum WaBroadcastStatus {
   CANCELLED
 }
 
-/// A WhatsApp broadcast campaign sent through the connected Chatwoot WhatsApp inbox.
+/// A WhatsApp broadcast campaign, sent directly through the Meta Graph API (or the Chatwoot inbox until Meta is connected).
 model WaBroadcast {
   id               String                 @id @default(cuid())
   code             String                 @unique
@@ -1301,6 +1301,15 @@ model WaBroadcast {
   /// Media header for image/video/document templates (or attachment for free-text broadcasts)
   mediaType        String?
   mediaUrl         String?
+  /// How it is sent, fixed at launch: META (Graph API) or CHATWOOT
+  provider         String                 @default("CHATWOOT")
+  /// Value of the {{1}} in a text header — may contain {{variables}}
+  headerParam      String?
+  /// Values for dynamic buttons by position: { "0": "url-suffix or coupon code" }
+  buttonParams     Json?
+  /// Header media uploaded to Meta once per campaign (media ids live 30 days)
+  metaMediaId      String?
+  metaMediaAt      DateTime?
   status           WaBroadcastStatus      @default(DRAFT)
   scheduledAt      DateTime?
   startedAt        DateTime?
@@ -1334,6 +1343,15 @@ model WaBroadcastRecipient {
   attempts       Int         @default(0)
   conversationId Int?
   messageId      Int?
+  /// WhatsApp message id returned by the Graph API
+  wamid          String?
+  /// Meta error code of the last failure
+  errorCode      Int?
+  /// Automatic retries after temporary Meta errors
+  retries        Int         @default(0)
+  nextAttemptAt  DateTime?
+  /// When the campaign text was added as a private note to the Chatwoot conversation the contact replied in
+  inboxNotedAt   DateTime?
   sentAt         DateTime?
   deliveredAt    DateTime?
   readAt         DateTime?
@@ -1344,6 +1362,7 @@ model WaBroadcastRecipient {
   @@unique([broadcastId, phone])
   @@index([broadcastId, status])
   @@index([messageId])
+  @@index([wamid])
   @@index([phone, sentAt])
   @@map("wa_broadcast_recipients")
 }
@@ -1351,6 +1370,8 @@ model WaBroadcastRecipient {
 /// Approved WhatsApp message templates — synced from the Chatwoot inbox or registered manually.
 model WaTemplate {
   id             String   @id @default(cuid())
+  /// Connected WhatsApp account it belongs to: waba:<id>, inbox:<account>:<inbox>, or '' for an earlier number
+  account        String   @default("")
   name           String
   language       String   @default("en")
   category       String   @default("MARKETING")
@@ -1368,13 +1389,19 @@ model WaTemplate {
   paramCount     Int      @default(0)
   /// APPROVED (usable), PENDING (submitted to Meta), DRAFT, REJECTED
   status         String   @default("APPROVED")
-  /// SYNCED (from WhatsApp via Chatwoot), MANUAL or LIBRARY
+  metaId         String?
+  /// Named-parameter templates: { body: ["first_name", …], header?: "…" } (stored body uses {{1}}, {{2}}…)
+  paramNames     Json?
+  /// Meta quality rating: GREEN, YELLOW, RED or UNKNOWN
+  quality        String?
+  rejectedReason String?
+  /// SYNCED (from WhatsApp), MANUAL or LIBRARY
   source         String   @default("MANUAL")
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  @@unique([name, language])
+  @@unique([account, name, language])
   @@map("wa_templates")
 }
 

@@ -8,7 +8,8 @@ import { ah, HttpError } from '../lib/http';
 import { normalizePhone } from '../lib/util';
 import { getChatwootConfig } from '../services/chatwoot';
 import { notifyUser } from '../services/notify';
-import { isNexoraOutgoing, onInboundMessage, onMessageStatus } from '../services/broadcast';
+import { isNexoraOutgoing, onInboundMessage, onMessageStatus, onMetaStatus } from '../services/broadcast';
+import { getMetaConfig, sendMeta, validMetaSignature } from '../services/metaWhatsApp';
 import { createLead, findDuplicateLead } from './crm';
 import { findOrCreateLeadForPhone, matchContact } from '../services/chatbot/contacts';
 import { chatbotState, onOutgoingMessage, runBot } from '../services/chatbot/bot';
@@ -82,7 +83,7 @@ r.post('/chatwoot', ah(async (req, res) => {
         await prisma.studentHistory.create({ data: { studentId, type: 'COMMUNICATION', message: `WhatsApp received${m.kind === 'PARENT' ? ' from parent / guardian' : ''}: ${content.slice(0, 200)}` } });
       }
       // Broadcast reply attribution + STOP / START opt-out keywords (answered here, so the AI assistant stays out of it)
-      const kw = await onInboundMessage(phone, content, conversationId || null, sender.name ?? null);
+      const kw = await onInboundMessage(phone, content, conversationId || null, sender.name ?? null, { replyTo: e.content_attributes?.in_reply_to_external_id ?? null });
       if (kw.optedOut && lead) await prisma.leadActivity.create({ data: { leadId: lead.id, type: 'SYSTEM', content: 'Opted out of WhatsApp broadcasts (replied STOP)' } });
       if (eventId) {
         const kind = m.kind === 'UNKNOWN' && lead ? 'LEAD' : m.kind;
@@ -113,6 +114,57 @@ r.post('/chatwoot', ah(async (req, res) => {
   } catch (err: any) {
     await prisma.integrationLog.create({ data: { name: 'chatwoot-webhook', method: 'POST', endpoint: String(e.event ?? 'unknown'), status: 500, durationMs: Date.now() - started, error: String(err?.message) } });
     throw err;
+  }
+}));
+
+/** Meta checks the callback URL once with the verify token (Settings → WhatsApp → Direct sending). */
+r.get('/meta', ah(async (req, res) => {
+  const c = await getMetaConfig();
+  if (req.query['hub.mode'] !== 'subscribe' || !c.verifyToken || !safeEq(String(req.query['hub.verify_token'] ?? ''), c.verifyToken)) throw new HttpError(403, 'Invalid verify token', 'FORBIDDEN');
+  res.type('text/plain').send(String(req.query['hub.challenge'] ?? '').replace(/[^\w.-]/g, ''));
+}));
+
+/** Text of an incoming Meta message, including taps on template and interactive buttons. */
+const metaText = (m: any) => String(m.text?.body ?? m.button?.text ?? m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title ?? m[m.type]?.caption ?? '');
+
+/**
+ * Meta webhook for broadcasts: delivery receipts, replies (attribution, STOP / START) and template approvals.
+ * Leads, chat history and the AI chatbot stay with the Chatwoot webhook, so nothing is processed twice.
+ * Everything here is idempotent: Meta repeats an event until it gets a 200.
+ */
+r.post('/meta', ah(async (req: any, res) => {
+  const c = await getMetaConfig();
+  if (!validMetaSignature(c, req.rawBody ?? '', String(req.get('x-hub-signature-256') || ''))) throw new HttpError(401, 'Invalid signature', 'UNAUTHORIZED');
+  const started = Date.now();
+  let error: string | undefined;
+  try {
+    for (const entry of req.body?.entry ?? []) {
+      if (String(entry.id) !== c.wabaId) continue;
+      for (const { field, value: v } of entry.changes ?? []) {
+        if (field === 'message_template_status_update') {
+          const status = v.event === 'REINSTATED' ? 'APPROVED' : String(v.event ?? '').toUpperCase();
+          if (['APPROVED', 'PENDING', 'REJECTED', 'PAUSED', 'DISABLED', 'IN_APPEAL', 'DELETED'].includes(status))
+            await prisma.waTemplate.updateMany({ where: { account: `waba:${c.wabaId}`, name: String(v.message_template_name), language: String(v.message_template_language) }, data: { status, rejectedReason: v.reason && v.reason !== 'NONE' ? String(v.reason).slice(0, 300) : null } });
+        }
+        if (field !== 'messages' || String(v.metadata?.phone_number_id) !== c.phoneNumberId) continue;
+        for (const s of v.statuses ?? []) await onMetaStatus(s);
+        for (const m of v.messages ?? []) {
+          // `from` can be missing for people who use a WhatsApp username; the reply is then matched by message id.
+          const phone = m.from ? normalizePhone(`+${m.from}`) : null;
+          const name = v.contacts?.find((x: any) => x.wa_id === m.from)?.profile?.name ?? null;
+          await onInboundMessage(phone, metaText(m), null, name, {
+            replyTo: m.context?.id ?? null,
+            answer: phone ? (text) => sendMeta(c, { phone, text, replyTo: m.id }) : undefined,
+          });
+        }
+      }
+    }
+    res.json({ ok: true });
+  } catch (e: any) {
+    error = String(e?.message).slice(0, 500);
+    throw e;
+  } finally {
+    await prisma.integrationLog.create({ data: { name: 'meta-webhook', method: 'POST', endpoint: String(req.body?.entry?.[0]?.changes?.[0]?.field ?? 'unknown').slice(0, 60), status: error ? 500 : 200, durationMs: Date.now() - started, error } }).catch(() => undefined);
   }
 }));
 

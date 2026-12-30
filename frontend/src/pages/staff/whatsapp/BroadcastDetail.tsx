@@ -9,7 +9,7 @@ import { useGet, useMut } from '@/lib/hooks';
 import { ago, dt, num, t as time } from '@/lib/format';
 import { DataTable } from '@/components/DataTable';
 import { Badge, cx, Modal, PageHeader, PageLoader, useDebounced } from '@/components/ui';
-import { eta, fillPreview, PhonePreview, pct, progressOf, SAMPLE_VARS, StatusBar } from '@/components/wa/WaKit';
+import { eta, fillPreview, PhonePreview, pct, progressOf, SAMPLE_VARS, StatusBar, useHourlyLimit } from '@/components/wa/WaKit';
 
 const FILTERS = [
   { key: '', label: 'All' }, { key: 'PENDING', label: 'Pending' }, { key: 'SENT', label: 'Sent' }, { key: 'DELIVERED', label: 'Delivered' },
@@ -29,10 +29,11 @@ export default function BroadcastDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const b = useGet<any>(`/whatsapp/broadcasts/${id}`, { refetchInterval: (q: any) => (['SENDING', 'SCHEDULED'].includes(q.state.data?.status) ? 4000 : false) });
-  const tpl = useGet<{ items: any[] }>('/whatsapp/templates?all=1');
+  const tpl = useGet<{ items: any[]; previous: any[] }>('/whatsapp/templates?all=1');
   const [filter, setFilter] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
+  const hourly = useHourlyLimit();
   const [cancelOpen, setCancelOpen] = useState(false);
   const dq = useDebounced(q, 300);
   const live = ['SENDING', 'SCHEDULED'].includes(b.data?.status);
@@ -49,9 +50,10 @@ export default function BroadcastDetail() {
   if (!b.data) return null;
   const x = b.data;
   const s = x.stats;
-  const template = tpl.data?.items.find((t) => t.name === x.templateName && t.language === (x.templateLanguage || 'en'));
+  const template = [...(tpl.data?.items ?? []), ...(tpl.data?.previous ?? [])].find((t) => t.name === x.templateName && t.language === (x.templateLanguage || 'en'));
   const body = x.preview ?? (x.messageType === 'TEMPLATE' ? fillPreview(x.content, x.templateParams ?? [], SAMPLE_VARS) : fillPreview(x.content, [], SAMPLE_VARS));
   const prog = progressOf(s);
+  const retryable = s.failed - (x.failures ?? []).reduce((n: number, f: any) => n + (f.permanent ? f.count : 0), 0);
 
   const funnel = [
     { k: 'Audience', n: s.total, of: null, icon: Users, c: 'bg-slate-500', tone: 'text-slate-700' },
@@ -79,7 +81,7 @@ export default function BroadcastDetail() {
           {['SENDING', 'SCHEDULED'].includes(x.status) && <button className="btn-secondary" onClick={() => pause.mutate(undefined)} disabled={pause.isPending}><Pause className="h-4 w-4" /> Pause</button>}
           {x.status === 'PAUSED' && <button className="btn-success" onClick={() => resume.mutate(undefined)} disabled={resume.isPending}><Play className="h-4 w-4" /> Resume</button>}
           {x.status === 'SCHEDULED' && <button className="btn-secondary" onClick={() => unschedule.mutate(undefined)}><Undo2 className="h-4 w-4" /> Unschedule & edit</button>}
-          {s.failed > 0 && !['DRAFT', 'CANCELLED'].includes(x.status) && <button className="btn-secondary" onClick={() => retry.mutate(undefined)} disabled={retry.isPending}><RotateCcw className="h-4 w-4" /> Retry {num(s.failed)} failed</button>}
+          {retryable > 0 && !['DRAFT', 'CANCELLED'].includes(x.status) && <button className="btn-secondary" onClick={() => retry.mutate(undefined)} disabled={retry.isPending}><RotateCcw className="h-4 w-4" /> Retry {num(retryable)} failed</button>}
           {['SCHEDULED', 'SENDING', 'PAUSED'].includes(x.status) && <button className="btn-ghost text-rose-600" onClick={() => setCancelOpen(true)}><XCircle className="h-4 w-4" /> Cancel</button>}
           <button className="btn-ghost" onClick={() => dup.mutate(undefined)} title="Duplicate"><Copy className="h-4 w-4" /></button>
           {s.total > 0 && <button className="btn-ghost" onClick={() => download(`/whatsapp/broadcasts/${id}/export${filter ? `?status=${filter}` : ''}`, `${x.code}-report.csv`)} title="Export CSV"><Download className="h-4 w-4" /></button>}
@@ -104,13 +106,13 @@ export default function BroadcastDetail() {
             <p className="mt-1 flex items-baseline gap-2">
               <span className="text-3xl font-bold">{x.status === 'DRAFT' ? '—' : `${prog}%`}</span>
               <span className="text-sm text-slate-500">
-                {x.status === 'SCHEDULED' ? `starts ${ago(x.scheduledAt)}` : x.status === 'SENDING' ? <>processed · {eta(s, x.ratePerMinute) ?? 'finishing…'}</> : x.status === 'COMPLETED' ? `finished ${ago(x.completedAt)}` : x.status === 'DRAFT' ? 'not launched yet' : x.status.toLowerCase()}
+                {x.status === 'SCHEDULED' ? `starts ${ago(x.scheduledAt)}` : x.status === 'SENDING' ? <>processed · {eta(s, x.ratePerMinute, hourly) ?? 'finishing…'}</> : x.status === 'COMPLETED' ? `finished ${ago(x.completedAt)}` : x.status === 'DRAFT' ? 'not launched yet' : x.status.toLowerCase()}
               </span>
             </p>
           </div>
           <div className="text-right text-sm text-slate-600">
             <p><b className="text-slate-900">{num(s.total - s.pending)}</b> of <b className="text-slate-900">{num(s.total)}</b> recipients processed</p>
-            <p className="text-xs text-slate-500">Speed {x.ratePerMinute}/min · max {x.quota?.limit ?? 250}/hour{x.status === 'SENDING' && <span className="ml-2 inline-flex items-center gap-1 text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />live</span>}</p>
+            <p className="text-xs text-slate-500">Speed {x.ratePerMinute}/min · max {num(x.quota?.limit ?? hourly)}/hour{x.status === 'SENDING' && <span className="ml-2 inline-flex items-center gap-1 text-emerald-700"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />live</span>}</p>
           </div>
         </div>
         <StatusBar s={s} height="h-4" legend />
@@ -128,6 +130,17 @@ export default function BroadcastDetail() {
         <div className="card p-4"><div className="flex items-center justify-between"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">Failed</p><XCircle className="h-4 w-4 text-rose-600" /></div><p className="mt-1 text-2xl font-bold text-rose-700">{num(s.failed)}</p><p className="mt-1 text-xs text-slate-500">{pct(s.failed, s.total)}% of audience</p></div>
         <div className="card p-4"><div className="flex items-center justify-between"><p className="text-xs font-medium uppercase tracking-wide text-slate-500">Skipped</p><SkipForward className="h-4 w-4 text-slate-500" /></div><p className="mt-1 text-2xl font-bold">{num(s.skipped)}</p><p className="mt-1 text-xs text-slate-500">opted out / cancelled</p></div>
       </section>
+
+      {x.failures?.length > 0 && (
+        <section className="card mb-5 p-5">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Why messages failed</p>
+          <ul className="divide-y divide-slate-100 text-sm">
+            {x.failures.map((f: any, i: number) => (
+              <li key={i} className="flex items-start gap-3 py-2"><b className="w-12 shrink-0 text-right text-rose-700">{num(f.count)}</b><span className="min-w-0 break-words">{f.reason ?? 'Unknown reason'}{f.permanent && <span className="ml-2 text-xs text-slate-500">not retried</span>}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Recipients */}
@@ -186,6 +199,7 @@ export default function BroadcastDetail() {
               x.templateName && ['Template', <span key="t" className="font-mono text-xs">{x.templateName} · {x.templateLanguage} · {x.templateCategory?.toLowerCase()}</span>],
               x.mediaUrl && ['Media', <a key="m" className="link text-xs" href={x.mediaUrl} target="_blank" rel="noreferrer">{x.mediaType?.toLowerCase()} ↗</a>],
               ['Audience', <ul key="a" className="space-y-0.5 text-xs">{describeAudience(x.audience).map((l) => <li key={l}>{l}</li>)}</ul>],
+              x.status !== 'DRAFT' && ['Sent via', x.provider === 'META' ? 'Meta (direct)' : 'Chatwoot'],
               ['Speed', `${x.ratePerMinute} messages / minute`],
               ['Created by', x.createdByName],
             ].filter(Boolean).map(([k, v]: any) => <div key={k} className="grid grid-cols-[96px_1fr] gap-2 px-4 py-2.5"><span className="text-xs text-slate-500">{k}</span><span className="min-w-0">{v}</span></div>)}
