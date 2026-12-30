@@ -258,6 +258,7 @@ function TemplateLibrary() {
 const EMPTY_TPL = { name: '', language: 'en', category: 'MARKETING', headerType: 'NONE', header: '', headerMediaUrl: '', body: '', footer: '', isActive: true };
 
 function MyTemplates() {
+  const detect = useMut<void, any>(() => api('/whatsapp/meta/detect', { body: {} }), { invalidate: ['/whatsapp/meta'] });
   const [guide, setGuide] = useState<any>(null);
   const { can } = useAuth();
   const list = useGet<{ items: any[]; previous: any[]; number: { name: string | null; phone: string | null } | null }>('/whatsapp/templates?all=1');
@@ -271,7 +272,7 @@ function MyTemplates() {
   const manage = can('whatsapp:broadcast') || can('settings:manage');
   const have = new Set(list.data?.items.map((t) => `${t.name}|${t.language}`));
   const previous = (list.data?.previous ?? []).filter((t) => !have.has(`${t.name}|${t.language}`));
-  const direct = useGet<any>('/whatsapp/meta/status', { enabled: can('whatsapp:broadcast') }).data?.provider === 'META';
+  const direct = useGet<any>('/whatsapp/meta/status', { enabled: can('whatsapp:broadcast') }).data?.canSubmit;
 
   const submittable = (t: any) => !!t && (direct || t.source !== 'SYNCED') && (!t.metaId || t.status === 'REJECTED' || t.status === 'PAUSED') && t.status !== 'DISABLED';
   /** Send to Meta for approval; while Meta is not connected, explain how to get there. */
@@ -327,7 +328,15 @@ function MyTemplates() {
       <Modal open={!!guide} onClose={() => setGuide(null)} title="Get this template approved" size="lg" footer={<button className="btn-secondary" onClick={() => setGuide(null)}>Close</button>}>
         {guide && (
           <div className="space-y-4 text-sm text-slate-700">
-            <p>The template is saved as a draft. It was <b>not</b> sent to Meta, because Meta is not connected to Nexora yet. There are two ways to continue:</p>
+            <p>The template is saved as a draft. It was <b>not</b> sent to Meta, because Meta is not connected to Nexora yet. You can continue in one of these ways:</p>
+            {can('settings:manage') && (
+              <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-4">
+                <p className="font-semibold text-slate-900">Use the connection already in Chatwoot (easiest)</p>
+                <p className="mt-1">Nexora reads your WhatsApp connection from Chatwoot, checks it with Meta and sends this template for approval.</p>
+                <button className="btn-primary btn-sm mt-3" disabled={detect.isPending} onClick={() => detect.mutate(undefined, { onSuccess: () => { submit.mutate(guide.id); setGuide(null); } })}>{detect.isPending && <Spinner className="h-4 w-4 text-white" />} Detect and submit</button>
+                {detect.error && <p className="mt-2 text-rose-700">{detect.error.message}</p>}
+              </div>
+            )}
             <div className="rounded-lg border border-slate-200 p-4">
               <p className="font-semibold text-slate-900">Connect Meta once, then submit from here</p>
               <p className="mt-1">{can('settings:manage') ? <>Fill in the Meta form in <Link className="link" to="/staff/settings/whatsapp">Settings → WhatsApp</Link>.</> : 'Ask an administrator to fill in the Meta form in Settings → WhatsApp.'} The “Submit to WhatsApp” button then sends the template to Meta.</p>

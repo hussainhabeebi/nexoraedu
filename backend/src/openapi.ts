@@ -112,6 +112,7 @@ const E: [string, string, string, string][] = [
   ['post', '/whatsapp/meta/test', 'WhatsApp', 'Test the Meta connection'],
   ['post', '/whatsapp/meta/subscribe', 'WhatsApp', 'Subscribe Nexora to Meta delivery reports'],
   ['get', '/whatsapp/meta/status', 'WhatsApp', 'Broadcast channel, number quality and daily limit'],
+  ['post', '/whatsapp/meta/detect', 'WhatsApp', 'Use the WhatsApp connection stored in Chatwoot for templates'],
   ['post', '/whatsapp/templates/copy', 'WhatsApp', 'Copy templates of an earlier number to the connected one'],
   ['post', '/whatsapp/templates/{id}/submit', 'WhatsApp', 'Submit a template to Meta for approval'],
   ['get', '/whatsapp/conversations', 'WhatsApp', 'WhatsApp inbox conversations'],

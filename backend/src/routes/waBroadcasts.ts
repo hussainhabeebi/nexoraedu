@@ -10,7 +10,7 @@ import { nextNumber } from '../lib/sequence';
 import { normalizePhone, toCsv } from '../lib/util';
 import { inboxTemplates } from '../services/chatwoot';
 import { getMetaConfig, metaHealth, metaReady, metaTemplates, PERMANENT_CODES, publicMetaConfig, saveMetaConfig, submitMetaTemplate, subscribeMetaWebhook, testMetaConnection } from '../services/metaWhatsApp';
-import { connectedNumber, currentTemplate, templateAccount } from '../services/waTemplates';
+import { connectedNumber, currentTemplate, detectFromChatwoot, templateAccount, templateConnection } from '../services/waTemplates';
 import { getSettings } from '../lib/settings';
 import { upload, verifyUploads } from '../lib/upload';
 import { atomic } from '../lib/db';
@@ -70,7 +70,15 @@ r.post('/meta/subscribe', can('settings:manage'), ah(async (req, res) => {
 /** Which channel broadcasts use, with the number's quality and daily limit. */
 r.get('/meta/status', B, ah(async (_req, res) => {
   const c = await getMetaConfig();
-  res.json(metaReady(c) ? { provider: 'META', health: await metaHealth(c) } : { provider: 'CHATWOOT', health: null });
+  // canSubmit: templates can be sent to Meta from here, with Nexora's own connection or Chatwoot's.
+  res.json(metaReady(c) ? { provider: 'META', canSubmit: true, health: await metaHealth(c) } : { provider: 'CHATWOOT', canSubmit: c.templatesViaChatwoot, health: null });
+}));
+/** Use (or stop using) the WhatsApp connection stored in Chatwoot for templates. The token is never returned. */
+r.post('/meta/detect', can('settings:manage'), ah(async (req, res) => {
+  const { enabled } = z.object({ enabled: z.boolean().default(true) }).parse(req.body ?? {});
+  const out = enabled ? await detectFromChatwoot() : (await saveMetaConfig({ templatesViaChatwoot: false }), { ok: true });
+  await audit(prisma, req, 'UPDATE', 'integration', 'meta', null, { templatesViaChatwoot: enabled });
+  res.json(out);
 }));
 
 async function getBroadcast(id: string) {
@@ -371,9 +379,9 @@ r.post('/templates/copy', can('whatsapp:broadcast', 'settings:manage'), ah(async
 
 /** Pull the templates of the WhatsApp account: directly from Meta, or from the Chatwoot inbox until Meta is connected. */
 r.post('/templates/sync', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
-  const c = await getMetaConfig();
-  const direct = metaReady(c);
-  const list = direct ? await metaTemplates(c) : (await inboxTemplates()).map((t) => ({ ...t, supported: true }));
+  const c = await templateConnection();
+  const direct = !!c;
+  const list = c ? await metaTemplates(c) : (await inboxTemplates()).map((t) => ({ ...t, supported: true }));
   const account = await templateAccount();
   const existing = new Map((await prisma.waTemplate.findMany({ where: { account } })).map((t) => [`${t.name}|${t.language}`, t]));
   let created = 0;
@@ -412,8 +420,8 @@ r.post('/templates/:id/submit', can('whatsapp:broadcast', 'settings:manage'), ah
   const t = await prisma.waTemplate.findUnique({ where: { id: req.params.id } });
   if (!t) throw notFound('Template not found');
   await mustBeCurrent(t);
-  const c = await getMetaConfig();
-  if (!metaReady(c)) throw badRequest('Connect Meta in Settings → WhatsApp to submit templates from here.');
+  const c = await templateConnection();
+  if (!c) throw badRequest('Connect Meta in Settings → WhatsApp to submit templates from here.');
   if (['APPROVED', 'PENDING', 'IN_APPEAL'].includes(t.status) && t.metaId) throw badRequest(`This template is already ${t.status === 'APPROVED' ? 'approved' : 'being reviewed'}.`);
   const academy = (await getSettings()).academy;
   const sample: Record<string, string> = { name: 'Asha Menon', firstName: 'Asha', phone: '+919800000001', code: 'NXA-2026-00042', course: 'Full Stack Development', batch: 'January batch', owner: 'Priya', dueAmount: '12,500.00', dueDate: '15/01/2027', academy: academy.name };
