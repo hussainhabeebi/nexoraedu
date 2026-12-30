@@ -126,6 +126,17 @@ export const PhonePreview = ({ m, theme, className }: { m: PreviewMessage; theme
 export interface BStats {
   total: number; sent: number; delivered: number; read: number; replied: number; failed: number; skipped: number; pending: number;
 }
+/** Languages offered for templates (WhatsApp's codes). English, English (US) and English (UK) are different languages to WhatsApp. */
+export const WA_LANGUAGES: [string, string][] = [
+  ['en', 'English'], ['en_US', 'English (US)'], ['en_GB', 'English (UK)'], ['ml', 'Malayalam'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'],
+  ['mr', 'Marathi'], ['gu', 'Gujarati'], ['bn', 'Bengali'], ['pa', 'Punjabi'], ['ur', 'Urdu'], ['ar', 'Arabic'],
+];
+export const languageLabel = (code: string) => WA_LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
+/** Options for a language select; keeps a language that is already set but not in the list. */
+export const languageOptions = (current?: string, exclude: string[] = []) =>
+  [...WA_LANGUAGES.map(([c]) => c), ...(current && !WA_LANGUAGES.some(([c]) => c === current) ? [current] : [])]
+    .filter((c) => !exclude.includes(c)).map((c) => ({ value: c, label: languageLabel(c) === c ? c : `${languageLabel(c)} (${c})` }));
+
 export const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
 
 /** Segmented bar: read ▸ delivered ▸ sent ▸ failed ▸ skipped ▸ pending — the whole audience in one glance. */

@@ -300,23 +300,31 @@ r.post('/media', can('whatsapp:broadcast', 'settings:manage'), upload.single('fi
 
 // ───────────────────────────── Templates ─────────────────────────────
 
+/** WhatsApp language code: en, en_US, ml, zh_CN… */
+const languageCode = z.string().max(20).regex(/^[a-z]{2,3}(_[A-Za-z0-9]{2,4})?$/, 'Choose a WhatsApp language, for example en, en_US or ml');
+
 /** Built-in education template library (with which ones are already in the registry). */
 r.get('/templates/library', can('whatsapp:send', 'whatsapp:broadcast'), ah(async (_req, res) => {
-  const existing = await prisma.waTemplate.findMany({ where: { name: { in: TEMPLATE_LIBRARY.map((t) => t.name) } }, select: { id: true, name: true, language: true, status: true } });
+  const existing = await prisma.waTemplate.findMany({ where: { name: { in: TEMPLATE_LIBRARY.map((t) => t.name) } }, select: { id: true, name: true, language: true, status: true }, orderBy: { language: 'asc' } });
   res.json({
     groups: LIBRARY_GROUPS,
-    items: TEMPLATE_LIBRARY.map((t) => ({ ...t, paramCount: libraryParamCount(t.body), imported: existing.find((e) => e.name === t.name && e.language === 'en') ?? null })),
+    items: TEMPLATE_LIBRARY.map((t) => {
+      const versions = existing.filter((e) => e.name === t.name);
+      return { ...t, paramCount: libraryParamCount(t.body), versions, imported: versions.find((e) => e.status === 'APPROVED') ?? versions.find((e) => e.language === 'en') ?? versions[0] ?? null };
+    }),
   });
 }));
 
-/** Copy a library template into the registry (as DRAFT until WhatsApp approves it, unless told otherwise). */
+/** Copy a library template into the registry, optionally translated (as DRAFT until WhatsApp approves it, unless told otherwise). */
 r.post('/templates/library/:key/import', can('whatsapp:broadcast', 'settings:manage'), ah(async (req, res) => {
   const t = TEMPLATE_LIBRARY.find((x) => x.key === req.params.key);
   if (!t) throw notFound('Library template not found');
-  const d = z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(200).optional(), language: z.string().min(2).max(20).default('en'), status: z.enum(['DRAFT', 'PENDING', 'APPROVED']).default('DRAFT') }).parse(req.body ?? {});
+  const d = z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(200).optional(), language: languageCode.default('en'), status: z.enum(['DRAFT', 'PENDING', 'APPROVED']).default('DRAFT'), body: z.string().trim().min(1).max(1024).optional(), footer: z.string().max(60).optional() }).parse(req.body ?? {});
+  const vars = (s: string) => [...new Set([...s.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((m) => Number(m[1])))].sort((a, b) => a - b).join();
+  if (d.body && vars(d.body) !== vars(t.body)) throw badRequest(`Keep the same variables as the original text (${libraryParamCount(t.body)}): {{1}}, {{2}}…`);
   const name = d.name || t.name;
   const data = {
-    category: t.category, body: t.body, headerType: t.headerType, header: t.header ?? null, footer: t.footer ?? null, buttons: (t.buttons ?? undefined) as any,
+    category: t.category, body: d.body ?? t.body, headerType: t.headerType, header: t.header ?? null, footer: d.footer ?? t.footer ?? null, buttons: (t.buttons ?? undefined) as any,
     paramCount: libraryParamCount(t.body), libraryKey: t.key, source: 'LIBRARY',
   };
   const prev = await prisma.waTemplate.findUnique({ where: { name_language: { name, language: d.language } } });
@@ -384,7 +392,7 @@ r.post('/templates/:id/submit', can('whatsapp:broadcast', 'settings:manage'), ah
 
 const templateInput = z.object({
   name: z.string().min(1).max(200).regex(/^[a-z0-9_]+$/, 'WhatsApp template names use lowercase letters, numbers and _'),
-  language: z.string().min(2).max(20).default('en'),
+  language: languageCode.default('en'),
   category: z.enum(['MARKETING', 'UTILITY', 'AUTHENTICATION']).default('MARKETING'),
   body: z.string().min(1).max(1024),
   headerType: z.enum(['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT']).default('NONE'),

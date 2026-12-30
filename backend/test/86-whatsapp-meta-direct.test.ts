@@ -148,6 +148,19 @@ describe('templates', () => {
     await hook(change('message_template_status_update', { event: 'APPROVED', message_template_name: 'md_fee', message_template_language: 'en', reason: 'NONE' }));
     expect((await prisma.waTemplate.findUniqueOrThrow({ where: { id: imp.body.id } })).status).toBe('APPROVED');
   });
+  it('adds a library template in a chosen language and submits it in that language', async () => {
+    const body = 'പ്രിയ {{1}}, {{3}} ഫീസ് ₹{{2}} അടയ്ക്കേണ്ട തീയതി {{4}} ആണ്. നന്ദി.';
+    expect((await api('post', '/templates/library/fee_reminder/import', { language: 'ml', body: 'പ്രിയ {{1}} നന്ദി' })).status).toBe(400);
+    expect((await api('post', '/templates/library/fee_reminder/import', { language: 'Malayalam' })).status).toBe(422);
+    const imp = await api('post', '/templates/library/fee_reminder/import', { language: 'ml', body });
+    expect(imp.status, JSON.stringify(imp.body)).toBe(201);
+    expect(imp.body).toMatchObject({ language: 'ml', body, status: 'DRAFT', paramCount: 4 });
+    const lib = (await api('get', '/templates/library')).body.items.find((t: any) => t.key === 'fee_reminder');
+    expect(lib.versions.map((v: any) => v.language)).toContain('ml');
+    expect((await api('post', `/templates/${imp.body.id}/submit`, {})).status).toBe(200);
+    expect(calls.filter((c) => c.path.endsWith('/message_templates') && c.method === 'POST').at(-1)!.body).toMatchObject({ language: 'ml', name: 'nx_fee_reminder' });
+  });
+
   it('every library template can be submitted (no variable at the start or end)', async () => {
     const { TEMPLATE_LIBRARY } = await import('../src/services/templateLibrary');
     for (const t of TEMPLATE_LIBRARY) expect(t.body.trim(), t.key).not.toMatch(/^\{\{|\}\}$/);

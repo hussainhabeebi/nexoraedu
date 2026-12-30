@@ -10,7 +10,7 @@ import { useGet, useMut } from '@/lib/hooks';
 import { ago, d, dt, num } from '@/lib/format';
 import { DataTable } from '@/components/DataTable';
 import { Badge, cx, Empty, Input, Modal, PageHeader, Select, Spinner, Stat, Tabs, Textarea, useDebounced } from '@/components/ui';
-import { ActiveBroadcasts, dailyLimitLabel, fillPreview, MediaField, PhonePreview, pct, SAMPLE_VARS, StatusBar, VerticalSlides, WaText } from '@/components/wa/WaKit';
+import { ActiveBroadcasts, dailyLimitLabel, fillPreview, languageLabel, languageOptions, MediaField, PhonePreview, pct, SAMPLE_VARS, StatusBar, VerticalSlides, WaText } from '@/components/wa/WaKit';
 
 type Tab = 'campaigns' | 'library' | 'templates' | 'optouts';
 
@@ -159,23 +159,27 @@ function TemplateLibrary() {
   const lib = useGet<{ groups: string[]; items: any[] }>('/whatsapp/templates/library');
   const [group, setGroup] = useState('');
   const [view, setView] = useState<'slides' | 'grid'>('slides');
-  const imp = useMut(({ key, status }: { key: string; status: string }) => api(`/whatsapp/templates/library/${key}/import`, { body: { status } }), {
-    success: (t: any) => (t.status === 'APPROVED' ? `"${t.name}" is ready to broadcast` : `"${t.name}" added — submit it to WhatsApp under My templates`),
+  const [adding, setAdding] = useState<{ t: any; language: string; body: string; footer: string } | null>(null);
+  const imp = useMut((a: { t: any; language: string; body: string; footer: string }) => api(`/whatsapp/templates/library/${a.t.key}/import`, { body: { status: 'DRAFT', language: a.language, body: a.body, footer: a.footer } }), {
+    success: (t: any) => `"${t.name}" added in ${languageLabel(t.language)}. Submit it to WhatsApp under My templates`,
     invalidate: ['/whatsapp/templates'],
+    onSuccess: () => setAdding(null),
   });
   const items = useMemo(() => (lib.data?.items ?? []).filter((t) => !group || t.group === group), [lib.data, group]);
   if (lib.isLoading) return <Spinner className="mx-auto my-10" />;
 
   const useIt = (t: any, mode: 'TEMPLATE' | 'TEXT') => nav(`/staff/whatsapp/broadcasts/new?library=${t.key}&mode=${mode}`);
+  const add = (t: any) => setAdding({ t, language: languageOptions(undefined, t.versions.map((v: any) => v.language))[0]?.value ?? '', body: t.body, footer: t.footer ?? '' });
   const actions = (t: any, dark: boolean) => (
     <div className={cx('flex w-full flex-col gap-2', dark ? 'max-w-[260px]' : 'mt-3')}>
-      {t.imported ? (
+      {t.imported && (
         <span className={cx('chip justify-center', t.imported.status === 'APPROVED' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-200', !dark && (t.imported.status === 'APPROVED' ? '!text-emerald-700' : '!text-amber-700'))}>
-          {t.imported.status === 'APPROVED' ? '✓ Approved & in My templates' : `In My templates · ${t.imported.status.toLowerCase()}`}
+          {t.imported.status === 'APPROVED' ? '✓ Approved' : `In My templates · ${t.imported.status.toLowerCase()}`} · {t.versions.map((v: any) => v.language).join(', ')}
         </span>
-      ) : can('whatsapp:broadcast') && (
-        <button className={dark ? 'btn bg-white text-slate-900 hover:bg-slate-100' : 'btn-secondary btn-sm'} disabled={imp.isPending} onClick={() => imp.mutate({ key: t.key, status: 'DRAFT' })}>
-          <Upload className="h-4 w-4" /> Add to My templates
+      )}
+      {can('whatsapp:broadcast') && (
+        <button className={dark ? 'btn bg-white text-slate-900 hover:bg-slate-100' : 'btn-secondary btn-sm'} disabled={imp.isPending} onClick={() => add(t)}>
+          <Upload className="h-4 w-4" /> {t.imported ? 'Add another language' : 'Add to My templates'}
         </button>
       )}
       <button className={dark ? 'btn bg-emerald-500 text-white hover:bg-emerald-600' : 'btn-success btn-sm'} onClick={() => useIt(t, t.imported?.status === 'APPROVED' ? 'TEMPLATE' : 'TEXT')}>
@@ -231,6 +235,19 @@ function TemplateLibrary() {
           ))}
         </div>
       )}
+      <Modal open={!!adding} onClose={() => setAdding(null)} title={`Add “${adding?.t.title}”`} size="lg" footer={<><button className="btn-secondary" onClick={() => setAdding(null)}>Cancel</button><button className="btn-primary" disabled={imp.isPending || !adding?.language || !adding.body.trim()} onClick={() => adding && imp.mutate(adding)}>Add to My templates</button></>}>
+        {adding && (
+          <div className="grid gap-6 md:grid-cols-[1fr_280px]">
+            <div className="space-y-4">
+              <Select label="Language" required value={adding.language} onChange={(e) => setAdding({ ...adding, language: e.target.value })} options={languageOptions(undefined, adding.t.versions.map((v: any) => v.language))} />
+              {!adding.language.startsWith('en') && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Translate the text below into {languageLabel(adding.language)}. WhatsApp rejects a template whose text is in another language.</p>}
+              <Textarea label="Message" required rows={9} maxLength={1024} value={adding.body} onChange={(e) => setAdding({ ...adding, body: e.target.value })} hint="Keep every variable, such as {{1}} and {{2}}." />
+              <Input label="Footer" maxLength={60} value={adding.footer} onChange={(e) => setAdding({ ...adding, footer: e.target.value })} />
+            </div>
+            <PhonePreview m={{ ...msg(adding.t), body: fillPreview(adding.body, adding.t.params, SAMPLE_VARS), footer: adding.footer }} theme={adding.t.theme} />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -263,7 +280,7 @@ function MyTemplates() {
         onRowClick={setPreview}
         empty={<Empty icon={<BookOpenCheck className="h-6 w-6" />} title="No templates yet" hint="Sync the approved templates from your WhatsApp inbox, or add some from the education library." />}
         columns={[
-          { key: 'name', header: 'Template', cell: (t: any) => <div><p className="font-mono text-sm font-medium">{t.name}</p><p className="text-xs text-slate-500">{t.language} · {t.category.toLowerCase()}{t.headerType !== 'NONE' && ` · ${t.headerType.toLowerCase()} header`}</p></div> },
+          { key: 'name', header: 'Template', cell: (t: any) => <div><p className="font-mono text-sm font-medium">{t.name}</p><p className="text-xs text-slate-500">{languageLabel(t.language)} ({t.language}) · {t.category.toLowerCase()}{t.headerType !== 'NONE' && ` · ${t.headerType.toLowerCase()} header`}</p></div> },
           { key: 'body', header: 'Body', cell: (t: any) => <p className="max-w-md truncate text-xs text-slate-600">{t.body}</p> },
           { key: 'params', header: 'Variables', cell: (t: any) => <span className="text-xs">{t.paramCount}</span> },
           { key: 'status', header: 'Status', cell: (t: any) => <div><Badge status={t.status === 'APPROVED' ? 'APPROVED' : ['REJECTED', 'DISABLED', 'DELETED'].includes(t.status) ? 'REJECTED' : 'PENDING'}>{t.status === 'DELETED' ? 'not on WhatsApp' : t.status.toLowerCase().replace(/_/g, ' ')}</Badge>{t.rejectedReason && <p className="mt-1 max-w-[180px] text-[11px] text-rose-700">{t.rejectedReason.replace(/_/g, ' ').toLowerCase()}</p>}{['YELLOW', 'RED'].includes(t.quality) && <p className="mt-1 text-[11px] text-amber-700">{t.quality === 'RED' ? 'low' : 'medium'} quality</p>}{!t.isActive && <p className="mt-1 text-[11px] text-slate-500">not usable for broadcasts</p>}</div> },
@@ -289,7 +306,7 @@ function MyTemplates() {
               <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{direct ? 'New template: save it as a draft, then choose “Submit to WhatsApp”. For a template that is already approved, use “Sync from WhatsApp” instead of typing it here.' : 'The name, language and text must match a template approved in WhatsApp Manager exactly. Otherwise WhatsApp rejects the message.'}</p>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Input label="Template name" required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} className="sm:col-span-2" />
-                <Input label="Language" value={edit.language} onChange={(e) => setEdit({ ...edit, language: e.target.value })} hint="en, en_US, hi, ml…" />
+                <Select label="Language" required value={edit.language} disabled={!!edit.metaId || edit.source === 'SYNCED'} onChange={(e) => setEdit({ ...edit, language: e.target.value })} options={languageOptions(edit.language)} hint={edit.metaId || edit.source === 'SYNCED' ? 'Set on WhatsApp. Add a new template for another language.' : 'WhatsApp treats each language as a separate template.'} />
                 <Select label="Category" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} options={['MARKETING', 'UTILITY', 'AUTHENTICATION'].map((v) => ({ value: v, label: v.toLowerCase() }))} />
                 <Select label="Header" value={edit.headerType} onChange={(e) => setEdit({ ...edit, headerType: e.target.value })} options={['NONE', 'TEXT', 'IMAGE', 'VIDEO', 'DOCUMENT'].map((v) => ({ value: v, label: v === 'NONE' ? 'No header' : v.toLowerCase() }))} />
                 <Select label="Approval status" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })} options={[...new Set(['APPROVED', 'PENDING', 'DRAFT', 'REJECTED', edit.status])].map((v) => ({ value: v, label: v.toLowerCase() }))} />
