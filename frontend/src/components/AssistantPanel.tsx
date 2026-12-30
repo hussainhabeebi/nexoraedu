@@ -21,6 +21,8 @@ export default function AssistantPanel() {
   const [items, setItems] = useState<Answer[]>([]);
   const [busy, setBusy] = useState(false);
   const loc = useLocation();
+  // On the WhatsApp inbox the button would cover the message box (Template / Send), so it sits above it there.
+  const liftAboveComposer = loc.pathname.replace(/\/$/, '') === '/staff/whatsapp';
   const nav = useNavigate();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [items, busy]);
@@ -50,7 +52,7 @@ export default function AssistantPanel() {
 
   return (
     <>
-      <button aria-label="Open the assistant" onClick={() => setOpen(true)} className={cx('fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-medium text-white shadow-lg hover:bg-brand-700 print:hidden', open && 'hidden')}>
+      <button aria-label="Open the assistant" onClick={() => setOpen(true)} className={cx('fixed right-5 z-40', liftAboveComposer ? 'bottom-[215px]' : 'bottom-5', ' flex items-center gap-2 rounded-full bg-brand-600 px-4 py-3 text-sm font-medium text-white shadow-lg hover:bg-brand-700 print:hidden', open && 'hidden')}>
         <Sparkles className="h-4 w-4" /> Ask
       </button>
       {open && (
