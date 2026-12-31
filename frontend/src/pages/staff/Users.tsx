@@ -10,10 +10,13 @@ import { DataTable } from '@/components/DataTable';
 import { Avatar, Badge, Card, cx, Input, Modal, PageHeader, PageLoader, Select, Tabs, useDebounced } from '@/components/ui';
 
 function UserModal({ open, onClose, user, roles, departments }: { open: boolean; onClose: () => void; user?: any; roles: any[]; departments: any[] }) {
-  const { hasRole } = useAuth();
+  const { hasRole, user: me } = useAuth();
+  // Editing yourself: roles, permissions and active status can't be changed for your own account (the server
+  // refuses them), so only your details are sent. Without this, renaming yourself failed.
+  const isSelf = !!user && user.id === me?.id;
   const [f, setF] = useState<any>(user ? { name: user.name, email: user.email, username: user.username, phone: user.phone ?? '', designation: user.designation ?? '', departmentId: user.department?.id ?? '', roles: user.roles.map((r: any) => r.key), isActive: user.isActive } : { name: '', email: '', username: '', phone: '', designation: '', departmentId: '', roles: [], isActive: true });
   const [notice, setNotice] = useState<{ title: string; text: string } | null>(null);
-  const m = useMut(() => (user ? api(`/admin/users/${user.id}`, { method: 'PATCH', body: { ...f, departmentId: f.departmentId || null } }) : api('/admin/users', { body: { ...f, departmentId: f.departmentId || null } })), {
+  const m = useMut(() => (user ? api(`/admin/users/${user.id}`, { method: 'PATCH', body: (({ roles, isActive, extraPermissions, ...rest }) => (isSelf ? rest : { ...rest, roles, isActive, extraPermissions }))({ ...f, departmentId: f.departmentId || null }) }) : api('/admin/users', { body: { ...f, departmentId: f.departmentId || null } })), {
     success: 'User saved', invalidate: ['/admin'],
     onSuccess: (r: any) => {
       const pending = r.pendingRoles?.length ? ` Privileged role(s) ${r.pendingRoles.join(', ')} await approval by another Super Administrator.` : '';
